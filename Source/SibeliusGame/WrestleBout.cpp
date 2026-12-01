@@ -200,6 +200,7 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	Me->GetCharacterMovement()->DisableMovement();
 	BoutLook = BoutLine.Rotation();
 	Takedowns = 0;
+	LockUpWins = 0;
 	CountText.Reset();
 	if (UCameraComponent* Cam = Me->GetFirstPersonCameraComponent())
 	{
@@ -388,8 +389,11 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			const bool bHeWins = Balance > 0.0f;
 			Jolt = bHeWins ? 0.5f : 2.0f;
 			Rumble(PC, 1.0f, bHeWins ? 0.3f : 0.6f);
-			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: %s the lock-up after %.1f s; the takedown."), bHeWins ? TEXT("he wins") : TEXT("she wins"), BoutClock);
-			PlanTakedown(bHeWins);
+			// Every other lock-up (the first one too) ends in the embrace rather than the throw.
+			const bool bEmbrace = (LockUpWins++ % 2) == 0;
+			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: %s the lock-up after %.1f s; the %s."), bHeWins ? TEXT("he wins") : TEXT("she wins"), BoutClock,
+				bEmbrace ? TEXT("embrace") : TEXT("takedown"));
+			PlanTakedown(bHeWins, bEmbrace);
 		}
 		else if (Balance >= 1.0f || Balance <= -1.0f)
 		{
@@ -437,15 +441,25 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			KickOut = FMath::Clamp(KickOut + (HerEscapeRate - HisPush * 0.35f) * Dt, 0.0f, 1.0f);
 			if (KickOut >= 1.0f)
 			{
-				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: she kicks out (%s) after %.1f s, rate %.2f."), *BoutNow.Say, BoutClock, HerEscapeRate);
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: she %s (%s) after %.1f s, rate %.2f."), BoutNow.bEmbrace ? TEXT("slips his embrace") : TEXT("kicks out"),
+					*BoutNow.Say, BoutClock, HerEscapeRate);
 				Jolt = 1.5f;
 				Rumble(PC, 1.0f, 0.4f);
-				KickOutNow(false);
+				if (BoutNow.bEmbrace)
+				{
+					BreakFreeNow(false);
+				}
+				else
+				{
+					KickOutNow(false);
+				}
 				break;
 			}
 			const int32 Bars = FMath::RoundToInt(KickOut * 16.0f);
-			BoutPrompt = FString::Printf(TEXT("%s   HOLD HER DOWN!  keep pushing, shove when she bucks   she's breaking free [%s%s]      leave [E]"),
-				*CountText, *FString::ChrN(Bars, TEXT('|')), *FString::ChrN(16 - Bars, TEXT('.')));
+			const FString Bar = FString::ChrN(Bars, TEXT('|')) + FString::ChrN(16 - Bars, TEXT('.'));
+			BoutPrompt = BoutNow.bEmbrace
+				? FString::Printf(TEXT("%s: \"%s\"      hold her: keep pushing, shove when she squirms   [%s]      leave [E]"), *W[Foe].Name, *EmbraceLine, *Bar)
+				: FString::Printf(TEXT("%s   HOLD HER DOWN!  keep pushing, shove when she bucks   she's breaking free [%s]      leave [E]"), *CountText, *Bar);
 		}
 		else if (bCanKick)
 		{
@@ -460,15 +474,25 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			KickOut = FMath::Clamp(KickOut + (HisPush * 0.30f - 0.15f) * Dt, 0.0f, 1.0f);
 			if (KickOut >= 1.0f)
 			{
-				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he kicks out (%s) after %.1f s."), *BoutNow.Say, BoutClock);
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he %s (%s) after %.1f s."), BoutNow.bEmbrace ? TEXT("breaks her embrace") : TEXT("kicks out"),
+					*BoutNow.Say, BoutClock);
 				Jolt = 1.5f;
 				Rumble(PC, 1.0f, 0.4f);
-				KickOutNow(true);
+				if (BoutNow.bEmbrace)
+				{
+					BreakFreeNow(true);
+				}
+				else
+				{
+					KickOutNow(true);
+				}
 				break;
 			}
 			const int32 Bars = FMath::RoundToInt(KickOut * 16.0f);
-			BoutPrompt = FString::Printf(TEXT("%s   KICK OUT!  tap W or the mouse button fast   [%s%s]      leave [E]"),
-				*CountText, *FString::ChrN(Bars, TEXT('|')), *FString::ChrN(16 - Bars, TEXT('.')));
+			const FString Bar = FString::ChrN(Bars, TEXT('|')) + FString::ChrN(16 - Bars, TEXT('.'));
+			BoutPrompt = BoutNow.bEmbrace
+				? FString::Printf(TEXT("%s: \"%s\"      break free: tap W or the mouse button fast   [%s]   ...or don't      leave [E]"), *W[Foe].Name, *EmbraceLine, *Bar)
+				: FString::Printf(TEXT("%s   KICK OUT!  tap W or the mouse button fast   [%s]      leave [E]"), *CountText, *Bar);
 		}
 		// The takedown plays out; the count shows as each tap lands.
 		if (!bBoutSaid && !BoutNow.Say.IsEmpty() && HoldAge >= BoutStepLen * 0.8f)
@@ -553,6 +577,35 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		OnHer.Roll = 0.0f;
 		Look = FMath::RInterpTo(BoutLook, OnHer, Dt, 4.0f);
 		Look.Pitch = FMath::Clamp(static_cast<float>(Look.Pitch), -70.0f, 60.0f);
+		// In the embrace he looks the way the two of them face, down a little: holding her, over
+		// her shoulder; held, down at her arms round his waist.
+		FVector Facing = Hers->GetBoneLocation(TEXT("pelvis")) - Me->GetFirstPersonMesh()->GetBoneLocation(TEXT("pelvis"));
+		Facing.Z = 0.0;
+		if (BoutNow.bEmbrace && !Facing.IsNearlyZero())
+		{
+			FRotator Ahead = (BoutNow.bHeAttacks ? Facing : -Facing).Rotation();
+			// Turned toward the side her head is on: holding her, over her shoulder at her face as she
+			// looks back; held, round toward her cheek beside his. Not steeper than -25: below that
+			// he sees the inside of his own shoulders.
+			const FVector ToHerHead = Hers->GetBoneLocation(TEXT("head")) + FVector(0.0, 0.0, 6.0) - Cam->GetComponentLocation();
+			if (BoutNow.bHeAttacks)
+			{
+				// Holding her: down past her shoulder, at his arm round her bare waist. Not steeper than
+				// -25: below that he sees the inside of his own shoulders.
+				const float Side = FVector::CrossProduct(Ahead.Vector(), ToHerHead).Z >= 0.0 ? 1.0f : -1.0f;
+				Ahead.Yaw += Side * 25.0f;
+				Ahead.Pitch = -25.0f;
+			}
+			else
+			{
+				// Held: round to her face, a couple of feet away, looking right at him (her look-at is
+				// on in the embrace) while she says her word.
+				Ahead = ToHerHead.Rotation();
+				Ahead.Roll = 0.0f;
+				Ahead.Pitch = FMath::Clamp(static_cast<float>(Ahead.Pitch), -30.0f, 30.0f);
+			}
+			Look = FMath::RInterpTo(BoutLook, Ahead, Dt, 3.0f);
+		}
 	}
 	BoutLook = Look;
 	if (bMoves && (BoutNow.bKickable || BoutNow.bHolding))
@@ -583,7 +636,8 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	}
 	if (UWrestleAnimInstance* Theirs = PlayerOf(Hers))
 	{
-		Theirs->SetLook(Head, bMoves ? 0.0f : 1.0f);
+		// In the embrace she looks at him too: back over her shoulder, or into his face from behind.
+		Theirs->SetLook(Head, (bMoves && !BoutNow.bEmbrace) ? 0.0f : 1.0f);
 		Theirs->SetReach(1, Grip - Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
 		Theirs->SetReach(0, Grip + Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
 		// She shifts her feet a little so her own arms are about the right length for the grip.
@@ -711,7 +765,7 @@ void AWrestlingMat::PutHim(const FTransform& BodyWorld)
 	Me->SetActorLocationAndRotation(Actor.GetLocation(), FRotator(0.0, Actor.Rotator().Yaw, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
-void AWrestlingMat::PlanTakedown(bool bHeWins)
+void AWrestlingMat::PlanTakedown(bool bHeWins, bool bEmbrace)
 {
 	const FString Name = W[Foe].Name.ToUpper();
 	auto Paired = [this](const TCHAR* Move, const TCHAR* Half)
@@ -728,12 +782,9 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	auto Ref = [this](const TCHAR* Part) { return Clip(TEXT("Wrestling_Pin"), FString::Printf(TEXT("Wrestling_Pin_Referee_%s"), Part)); };
 	const int32 ThrowRow = PairingRowOf(TEXT("HipThrow"));
 	const int32 PinRow = PairingRowOf(TEXT("Pin"));
-	// Step 3: every pin is fought out (see the count below); his takedowns tire her.
-	if (bHeWins)
-	{
-		++Takedowns;
-	}
-	auto Add = [this, bHeWins](UAnimSequence* MyClip, UAnimSequence* HerClip, UAnimSequence* RefClip, int32 Row, bool bAnchorMe, const FString& Say)
+	// Step 3: every pin is fought out (see the count below); his takedowns tire her (counted as his
+	// cover begins, BeginBoutStep).
+	auto Add =[this, bHeWins](UAnimSequence* MyClip, UAnimSequence* HerClip, UAnimSequence* RefClip, int32 Row, bool bAnchorMe, const FString& Say)
 	{
 		FBoutStep S;
 		S.Mine = MyClip;
@@ -746,11 +797,39 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 		BoutSteps.Add(S);
 	};
 	BoutSteps.Reset();
-	// The throw: the winner's feet carry on, the other is placed by the pack's hip-throw pairing.
-	Add(Paired(TEXT("HipThrow"), bHeWins ? TEXT("Att") : TEXT("Vic")), Paired(TEXT("HipThrow"), bHeWins ? TEXT("Vic") : TEXT("Att")),
-		nullptr, ThrowRow, bHeWins, FString());
+	auto Half = [bHeWins](bool bMine) { return (bMine == bHeWins) ? TEXT("Att") : TEXT("Vic"); };
+	if (bEmbrace)
+	{
+		// THE EMBRACE: the winner slips behind and wraps the other up, arms round the waist (the
+		// pack's back control), anchored on the one holding. Held through three loops, it drags down
+		// into the cover; the one held fights to break free (BreakFreeNow).
+		const int32 EmbraceRow = PairingRowOf(TEXT("BackControl"));
+		Add(Paired(TEXT("BackControl_Start"), Half(true)), Paired(TEXT("BackControl_Start"), Half(false)), nullptr, EmbraceRow, bHeWins, FString());
+		BoutSteps.Last().bEmbrace = true;
+		for (int32 Loop = 0; Loop < 3; ++Loop)
+		{
+			Add(Paired(TEXT("BackControl_Loop"), Half(true)), Paired(TEXT("BackControl_Loop"), Half(false)), nullptr, EmbraceRow, bHeWins, FString());
+			FBoutStep& S = BoutSteps.Last();
+			S.bEmbrace = true;
+			S.bKickable = !bHeWins;
+			S.bHolding = bHeWins;
+			S.bFresh = Loop == 0;
+		}
+		Add(Paired(TEXT("BackControl_DragDown"), Half(true)), Paired(TEXT("BackControl_DragDown"), Half(false)), nullptr, EmbraceRow, bHeWins, FString());
+		// A word in the ear: playful, never more.
+		static const TCHAR* HerHolding[] = { TEXT("Got you now."), TEXT("Stay a while."), TEXT("You're warmer than I expected."), TEXT("Where do you think you're going?") };
+		static const TCHAR* HerHeld[] = { TEXT("Bold. I like bold."), TEXT("Is that all you've got?"), TEXT("Mm. Not bad, human."), TEXT("You'll have to hold tighter than that.") };
+		EmbraceLine = bHeWins ? HerHeld[Rng.RandRange(0, UE_ARRAY_COUNT(HerHeld) - 1)] : HerHolding[Rng.RandRange(0, UE_ARRAY_COUNT(HerHolding) - 1)];
+	}
+	else
+	{
+		// The throw: the winner's feet carry on, the other is placed by the pack's hip-throw pairing.
+		Add(Paired(TEXT("HipThrow"), Half(true)), Paired(TEXT("HipThrow"), Half(false)), nullptr, ThrowRow, bHeWins, FString());
+	}
+	const int32 PinFirst = BoutSteps.Num();
 	// The cover, anchored on the one who is down, as the match does it; the referee comes in.
 	Add(Mine(TEXT("Start")), Hers(TEXT("Start")), Ref(TEXT("Start")), PinRow, !bHeWins, FString());
+	BoutSteps.Last().bFresh = true;
 	Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("1"));
 	Add(Mine(TEXT("Loop02")), Hers(TEXT("Loop02")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("2"));
 	// Either pin, the count goes all the way unless the one underneath fights out (KickOutNow cuts
@@ -758,18 +837,12 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap02")), PinRow, !bHeWins, TEXT("3"));
 	Add(Mine(TEXT("End")), Hers(TEXT("End")), Ref(TEXT("End")), PinRow, !bHeWins,
 		bHeWins ? FString::Printf(TEXT("YOU BEAT %s!"), *Name) : FString::Printf(TEXT("%s PINS YOU!"), *Name));
-	for (int32 i = 1; i <= 4 && i < BoutSteps.Num(); ++i)
+	for (int32 i = PinFirst; i <= PinFirst + 3 && i < BoutSteps.Num(); ++i)
 	{
 		// the cover, "1", "2" and the "3" until it shows
 		BoutSteps[i].bKickable = !bHeWins;
 		BoutSteps[i].bHolding = bHeWins;
 	}
-	KickOut = 0.0f;
-	bWasShoving = false;
-	FoeNextSurge = 1.0f;
-	// Fresh on his first takedown she is hard to hold (holding W alone loses her near "3"); she tires
-	// with each takedown he lands.
-	HerEscapeRate = FMath::Max(0.22f, 0.40f - 0.08f * static_cast<float>(Takedowns - 1));
 	// Up again: whoever was down gets up; the other waits.
 	UAnimSequence* Rise = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
 	UAnimSequence* Wait = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
@@ -778,6 +851,37 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	Hold = EHold::Moves;
 	CountText.Reset();
 	BeginBoutStep();
+	if (bEmbrace)
+	{
+		CountText = bHeWins ? FString::Printf(TEXT("YOU WRAP %s UP"), *Name) : FString::Printf(TEXT("%s WRAPS YOU UP"), *Name);
+		if (Sign)
+		{
+			Sign->SetText(FText::FromString(CountText));
+		}
+	}
+}
+
+void AWrestlingMat::BreakFreeNow(bool bHeIsHeld)
+{
+	// The one held broke the embrace: the pack's release, then they square up again.
+	const TCHAR* Held = TEXT("Wrestling_Paired_BackControl_End_Vic");
+	const TCHAR* Holder = TEXT("Wrestling_Paired_BackControl_End_Att");
+	BoutSteps.Reset();
+	FBoutStep Out;
+	Out.Mine = Clip(TEXT("Wrestling_Paired"), bHeIsHeld ? Held : Holder);
+	Out.Hers = Clip(TEXT("Wrestling_Paired"), bHeIsHeld ? Holder : Held);
+	Out.Row = PairingRowOf(TEXT("BackControl"));
+	Out.bAnchorMe = !bHeIsHeld;   // anchored on the one holding, as the embrace was
+	Out.bHeAttacks = !bHeIsHeld;
+	Out.Say = bHeIsHeld ? FString(TEXT("YOU BREAK FREE!")) : FString::Printf(TEXT("%s SLIPS FREE!"), *W[Foe].Name.ToUpper());
+	BoutSteps.Add(Out);
+	KickOut = 0.0f;
+	BeginBoutStep();
+	CountText = Out.Say;
+	if (Sign)
+	{
+		Sign->SetText(FText::FromString(CountText));
+	}
 }
 
 void AWrestlingMat::KickOutNow(bool bHeIsUnder)
@@ -855,6 +959,27 @@ void AWrestlingMat::BeginBoutStep()
 	const FTransform HerFeet = FeetNow(Foe);
 	FTransform MyBody = RootAt(BoutNow.Mine, 0.0).Inverse() * MyFeet;
 	FTransform HerBody = RootAt(BoutNow.Hers, 0.0).Inverse() * HerFeet;
+	if (BoutNow.bFresh)
+	{
+		// A new fight: the meter starts empty. His cover counts as a takedown and tires her.
+		KickOut = 0.0f;
+		bWasShoving = false;
+		FoeNextSurge = 1.0f;
+		if (BoutNow.bHolding && !BoutNow.bEmbrace)
+		{
+			++Takedowns;
+			// Fresh on his first takedown she is hard to hold (holding W alone loses her near "3").
+			HerEscapeRate = FMath::Max(0.22f, 0.40f - 0.08f * static_cast<float>(Takedowns - 1));
+		}
+		else if (BoutNow.bHolding)
+		{
+			HerEscapeRate = FMath::Max(0.20f, 0.30f - 0.04f * static_cast<float>(Takedowns));
+		}
+		if (!BoutNow.bEmbrace)
+		{
+			CountText.Reset();   // the embrace's words give way to the count
+		}
+	}
 	if (BoutNow.Row != INDEX_NONE)
 	{
 		// PairedBody(row, victim?, the other's body): the anchor's feet carry on, the other is

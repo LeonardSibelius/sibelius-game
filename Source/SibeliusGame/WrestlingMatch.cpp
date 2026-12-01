@@ -71,6 +71,9 @@ namespace WrestlingMatchDetail
 		{ TEXT("BostonCrab_Loop"),      132.6, -90.0 },
 		{ TEXT("BostonCrab_End"),       133.6, -90.0 },
 		{ TEXT("Pin"),                  104.1, 180.0 },   // every pin clip: she lies across his line
+		// The embrace (back control), measured from its clips 2026-12-01: the holder behind, both facing
+		// the same way, his hands on her belly 12 cm in front of her spine, her hands on his wrists.
+		{ TEXT("BackControl"),           82.0, -90.0 },
 	};
 	enum : int32 { TosStart, TosLoop, TosEnd, HlStart, HlLoop, HlEnd, HlFlip, Hip, Scoop, Toss, Headscissors, FlipThrow, CrabStart, CrabLoop, CrabEnd, PinRow };
 

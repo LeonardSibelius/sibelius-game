@@ -412,7 +412,15 @@ private:
 		FString Say;                           // shown as the step ends: the count
 		bool bKickable = false;                // she has him pinned: he can fight out (until the "3" shows)
 		bool bHolding = false;                 // he has her pinned: she fights out unless he holds her down
+		bool bEmbrace = false;                 // the embrace (the pack's back control): arms round the waist
+		bool bFresh = false;                   // a new fight begins here: the meter starts empty
 	};
+	// THE EMBRACE (Walt, 2026-11-26 "a little embracing could add spice", built 2026-12-01): every other
+	// lock-up the winner slips behind and wraps the other up, arms round the waist, a word in the ear;
+	// held, it drags down into the pin; the one held can break free.
+	FString EmbraceLine;
+	int32 LockUpWins = 0;
+	void BreakFreeNow(bool bHeIsHeld);
 	TArray<FBoutStep> BoutSteps;
 	// STEP 3 (Walt, 2026-12-01 "Kick out yourself"): under her pin he pushes to fill this; full, he
 	// kicks out. Holding fills it slowly, each fresh shove (tap) adds a burst; she presses it down.
@@ -434,7 +442,7 @@ private:
 	bool bSavedUseYaw = true;
 	bool bSavedCollision = true;
 	FRotator BoutLook = FRotator::ZeroRotator;
-	void PlanTakedown(bool bHeWins);
+	void PlanTakedown(bool bHeWins, bool bEmbrace);
 	void BeginBoutStep();
 	void PutHim(const FTransform& BodyWorld);
 	FTransform HisFeet() const;
