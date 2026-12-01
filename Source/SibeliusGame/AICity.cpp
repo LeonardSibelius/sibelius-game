@@ -1271,9 +1271,10 @@ void AAICity::Tick(float DeltaSeconds)
 	if (IsFlying())
 	{
 		FlightAge += DeltaSeconds;
-		// [Space]: straight to the landing - but only across. The flight in is watched to the end
-		// (Walt, 2026-11-10: "i love watching the flight in and i want to make the player watch it").
-		if (Flight == EFlight::Across && PC && PC->WasInputKeyJustPressed(EKeys::SpaceBar))
+		// [Space]: straight to the landing. From 2026-11-10 the flight in could not be skipped (Walt:
+		// "i love watching the flight in and i want to make the player watch it"); on 2026-12-01 he
+		// asked for the skip back, for the flight in as well as across.
+		if (PC && PC->WasInputKeyJustPressed(EKeys::SpaceBar))
 		{
 			FlightAge = FlightLength;
 		}
@@ -1332,7 +1333,7 @@ void AAICity::Tick(float DeltaSeconds)
 			const FString What = TEXT("The AI city: a sphere the AIs built round a star");
 			if (Flight == EFlight::Intro)
 			{
-				Hud->ShowAwayHint(What);
+				Hud->ShowAwayHint(What + TEXT("\n[Space] Skip to the landing"));
 			}
 			else if (Flight == EFlight::Across)
 			{
