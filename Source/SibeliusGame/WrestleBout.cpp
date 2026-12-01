@@ -295,8 +295,12 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	static const bool bLabLoses = FParse::Param(FCommandLine::Get(), TEXT("WrestleLose"));
 	// -WrestleKick: under her pin the lab taps fast to kick out (with -WrestleLose, she pins it).
 	static const bool bLabKicks = FParse::Param(FCommandLine::Get(), TEXT("WrestleKick"));
-	const bool bLabTaps = bLabKicks && Hold == EHold::Moves && BoutNow.bKickable && FMath::Fmod(BoutClock, 0.3f) < 0.15f;
-	const bool bLabLeans = bLabTaps || (!bLabLoses && FMath::Fmod(BoutClock, 9.0f) < 6.0f);
+	// The same taps hold her down under his pin; -WrestleLax does nothing under his pin, so she escapes.
+	static const bool bLabLax = FParse::Param(FCommandLine::Get(), TEXT("WrestleLax"));
+	const bool bInPin = Hold == EHold::Moves && (BoutNow.bKickable || BoutNow.bHolding);
+	const bool bLabTaps = bLabKicks && bInPin && FMath::Fmod(BoutClock, 0.3f) < 0.15f;
+	const bool bLabIdle = bLabLax && Hold == EHold::Moves && BoutNow.bHolding;
+	const bool bLabLeans = bLabTaps || (!bLabLoses && !bLabIdle && FMath::Fmod(BoutClock, 9.0f) < 6.0f);
 	if (bLabBout && bLabKeys && bLabLeans != bLabWDown)
 	{
 		// -WrestleKeys: the lab presses the real W key, so the same path as his hands is tested.
@@ -410,8 +414,40 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		// UNDER HER PIN (step 3): he fights out, or she counts him down. Each fresh shove is a burst
 		// (tap fast); held, it climbs slowly; she bears down on it all the while. Too late once
 		// the "3" shows.
-		const bool bCanKick = BoutNow.bKickable && !(bBoutSaid && BoutNow.Say == TEXT("3"));
-		if (bCanKick)
+		const bool bCanKick = (BoutNow.bKickable || BoutNow.bHolding) && !(bBoutSaid && BoutNow.Say == TEXT("3"));
+		if (bCanKick && BoutNow.bHolding)
+		{
+			// UNDER HIS PIN: she bucks (a burst every second or so) and squirms; his push holds her
+			// down, each fresh shove a little more. Her bar full: she kicks out.
+			const bool bShoving = Effort > 0.5f;
+			if (bShoving && !bWasShoving)
+			{
+				KickOut -= 0.08f;
+				Rumble(PC, 0.4f, 0.1f);
+			}
+			bWasShoving = bShoving;
+			FoeNextSurge -= Dt;
+			if (FoeNextSurge <= 0.0f)
+			{
+				KickOut += 0.08f;
+				FoeNextSurge = Rng.FRandRange(0.8f, 1.4f);
+				Jolt = FMath::Max(Jolt, 0.8f);
+				Rumble(PC, 0.7f, 0.2f);
+			}
+			KickOut = FMath::Clamp(KickOut + (HerEscapeRate - HisPush * 0.35f) * Dt, 0.0f, 1.0f);
+			if (KickOut >= 1.0f)
+			{
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: she kicks out (%s) after %.1f s, rate %.2f."), *BoutNow.Say, BoutClock, HerEscapeRate);
+				Jolt = 1.5f;
+				Rumble(PC, 1.0f, 0.4f);
+				KickOutNow(false);
+				break;
+			}
+			const int32 Bars = FMath::RoundToInt(KickOut * 16.0f);
+			BoutPrompt = FString::Printf(TEXT("%s   HOLD HER DOWN!  keep pushing, shove when she bucks   she's breaking free [%s%s]      leave [E]"),
+				*CountText, *FString::ChrN(Bars, TEXT('|')), *FString::ChrN(16 - Bars, TEXT('.')));
+		}
+		else if (bCanKick)
 		{
 			const bool bShoving = Effort > 0.5f;
 			if (bShoving && !bWasShoving)
@@ -427,7 +463,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he kicks out (%s) after %.1f s."), *BoutNow.Say, BoutClock);
 				Jolt = 1.5f;
 				Rumble(PC, 1.0f, 0.4f);
-				KickOutNow();
+				KickOutNow(true);
 				break;
 			}
 			const int32 Bars = FMath::RoundToInt(KickOut * 16.0f);
@@ -454,6 +490,11 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			if (BoutNow.bKickable && BoutNow.Say == TEXT("3"))
 			{
 				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: she pins him for three (kick-out %.2f)."), KickOut);
+			}
+			if (BoutNow.bHolding && BoutNow.Say == TEXT("3"))
+			{
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he pins her for three on takedown %d (her escape %.2f)."), Takedowns, KickOut);
+				Takedowns = 0;   // the fall is his; the next one starts her fresh
 			}
 			BeginBoutStep();
 		}
@@ -514,9 +555,9 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		Look.Pitch = FMath::Clamp(static_cast<float>(Look.Pitch), -70.0f, 60.0f);
 	}
 	BoutLook = Look;
-	if (bMoves && BoutNow.bKickable)
+	if (bMoves && (BoutNow.bKickable || BoutNow.bHolding))
 	{
-		// Under her pin each shove bucks his view.
+		// In a pin each shove (or her bucking under him) jolts his view.
 		Look.Pitch += 4.0f * Jolt;
 		Look.Roll += FMath::Sin(BoutClock * 9.0f) * 3.0f * Jolt;
 	}
@@ -687,9 +728,7 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	auto Ref = [this](const TCHAR* Part) { return Clip(TEXT("Wrestling_Pin"), FString::Printf(TEXT("Wrestling_Pin_Referee_%s"), Part)); };
 	const int32 ThrowRow = PairingRowOf(TEXT("HipThrow"));
 	const int32 PinRow = PairingRowOf(TEXT("Pin"));
-	// His third takedown of the bout is counted out; before that she kicks out at two. Hers on him:
-	// he has to fight out himself (step 3), or she counts him down for three.
-	const bool bCountOut = bHeWins && Takedowns >= 2;
+	// Step 3: every pin is fought out (see the count below); his takedowns tire her.
 	if (bHeWins)
 	{
 		++Takedowns;
@@ -714,28 +753,23 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	Add(Mine(TEXT("Start")), Hers(TEXT("Start")), Ref(TEXT("Start")), PinRow, !bHeWins, FString());
 	Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("1"));
 	Add(Mine(TEXT("Loop02")), Hers(TEXT("Loop02")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("2"));
-	if (!bHeWins)
+	// Either pin, the count goes all the way unless the one underneath fights out (KickOutNow cuts
+	// the queue): he taps to kick out of hers; she bucks out of his unless he holds her down.
+	Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap02")), PinRow, !bHeWins, TEXT("3"));
+	Add(Mine(TEXT("End")), Hers(TEXT("End")), Ref(TEXT("End")), PinRow, !bHeWins,
+		bHeWins ? FString::Printf(TEXT("YOU BEAT %s!"), *Name) : FString::Printf(TEXT("%s PINS YOU!"), *Name));
+	for (int32 i = 1; i <= 4 && i < BoutSteps.Num(); ++i)
 	{
-		// HER PIN: the count goes all the way unless he fights out (KickOutNow cuts the queue).
-		Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap02")), PinRow, true, TEXT("3"));
-		Add(Mine(TEXT("End")), Hers(TEXT("End")), Ref(TEXT("End")), PinRow, true, FString::Printf(TEXT("%s PINS YOU!"), *Name));
-		for (int32 i = 1; i <= 4 && i < BoutSteps.Num(); ++i)
-		{
-			BoutSteps[i].bKickable = true;   // the cover, "1", "2" and the "3" until it shows
-		}
-		KickOut = 0.0f;
-		bWasShoving = false;
+		// the cover, "1", "2" and the "3" until it shows
+		BoutSteps[i].bKickable = !bHeWins;
+		BoutSteps[i].bHolding = bHeWins;
 	}
-	else if (bCountOut)
-	{
-		Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap02")), PinRow, !bHeWins, TEXT("3"));
-		Add(Mine(TEXT("End")), Hers(TEXT("End")), Ref(TEXT("End")), PinRow, !bHeWins, FString::Printf(TEXT("YOU BEAT %s!"), *Name));
-		Takedowns = 0;
-	}
-	else
-	{
-		Add(Mine(TEXT("Failure")), Hers(TEXT("Failure")), Ref(TEXT("End")), PinRow, !bHeWins, FString::Printf(TEXT("%s KICKS OUT!"), *Name));
-	}
+	KickOut = 0.0f;
+	bWasShoving = false;
+	FoeNextSurge = 1.0f;
+	// Fresh on his first takedown she is hard to hold (holding W alone loses her near "3"); she tires
+	// with each takedown he lands.
+	HerEscapeRate = FMath::Max(0.22f, 0.40f - 0.08f * static_cast<float>(Takedowns - 1));
 	// Up again: whoever was down gets up; the other waits.
 	UAnimSequence* Rise = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
 	UAnimSequence* Wait = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
@@ -746,27 +780,30 @@ void AWrestlingMat::PlanTakedown(bool bHeWins)
 	BeginBoutStep();
 }
 
-void AWrestlingMat::KickOutNow()
+void AWrestlingMat::KickOutNow(bool bHeIsUnder)
 {
-	// He fought out: the rest of her count is dropped; he kicks out from where he lies and gets up.
-	UAnimSequence* MyOut = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Failure_Victim"));
-	UAnimSequence* HerOut = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Failure_Attacker"));
+	// The one underneath fought out: the rest of the count is dropped; the kick-out from where they
+	// lie, then whoever was down gets up.
+	UAnimSequence* Under = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Failure_Victim"));
+	UAnimSequence* Over = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Failure_Attacker"));
+	UAnimSequence* Rise = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
+	UAnimSequence* Wait = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
 	BoutSteps.Reset();
 	FBoutStep Out;
-	Out.Mine = MyOut;
-	Out.Hers = HerOut;
+	Out.Mine = bHeIsUnder ? Under : Over;
+	Out.Hers = bHeIsUnder ? Over : Under;
 	Out.Ref = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Referee_End"));
 	Out.Row = PairingRowOf(TEXT("Pin"));
-	Out.bAnchorMe = true;
-	Out.bHeAttacks = false;
-	Out.Say = TEXT("YOU KICK OUT!");
+	Out.bAnchorMe = bHeIsUnder;   // anchored on the one who is down, as the pin was
+	Out.bHeAttacks = !bHeIsUnder;
+	Out.Say = bHeIsUnder ? FString(TEXT("YOU KICK OUT!")) : FString::Printf(TEXT("%s KICKS OUT!"), *W[Foe].Name.ToUpper());
 	BoutSteps.Add(Out);
 	FBoutStep Up;
-	Up.Mine = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
-	Up.Hers = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
+	Up.Mine = bHeIsUnder ? Rise : Wait;
+	Up.Hers = bHeIsUnder ? Wait : Rise;
 	Up.Row = INDEX_NONE;
 	Up.bAnchorMe = true;
-	Up.bHeAttacks = false;
+	Up.bHeAttacks = !bHeIsUnder;
 	BoutSteps.Add(Up);
 	KickOut = 0.0f;
 	BeginBoutStep();
