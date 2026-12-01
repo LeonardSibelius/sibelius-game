@@ -397,7 +397,39 @@ private:
 
 	// HE WRESTLES HER HIMSELF, in first person (Walt, 2026-12-01: "the sensation of physically
 	// wrestling the agent"). [X] on a wrestler. All of it is in WrestleBout.cpp.
-	enum class EHold : uint8 { Squared, Closing, Struggle, Won, Lost };
+	enum class EHold : uint8 { Squared, Closing, Struggle, Won, Lost, Moves };
+	// STEP 2 (2026-12-01): takedowns. His first-person body becomes a real MetaHuman body (the
+	// Refuser's) so it can play the pack's paired moves with her: the winner of the lock-up throws
+	// and covers, the referee counts. A short queue of steps, each placed by the pack's pairing.
+	struct FBoutStep
+	{
+		class UAnimSequence* Mine = nullptr;   // his body
+		class UAnimSequence* Hers = nullptr;
+		class UAnimSequence* Ref = nullptr;    // the referee, when she has a part
+		int32 Row = -1;                        // the pairing that places them; -1: each carries on where she is
+		bool bAnchorMe = true;                 // whose feet carry on; the other is placed by the pairing
+		bool bHeAttacks = true;
+		FString Say;                           // shown as the step ends: the count
+	};
+	TArray<FBoutStep> BoutSteps;
+	FBoutStep BoutNow;
+	float BoutStepLen = 0.0f;
+	bool bBoutSaid = false;
+	bool bRealBody = false;                    // his first-person body is the MetaHuman, not the stand-in arms
+	int32 Takedowns = 0;                       // his, this bout: the third is counted out
+	FString CountText;
+	FTransform HimInActor;                     // his body (the first-person mesh) relative to his actor
+	class UAnimSequence* HisClip = nullptr;
+	class USkeletalMesh* SavedArmsMesh = nullptr;
+	bool bSavedUseYaw = true;
+	bool bSavedCollision = true;
+	FRotator BoutLook = FRotator::ZeroRotator;
+	void PlanTakedown(bool bHeWins);
+	void BeginBoutStep();
+	void PutHim(const FTransform& BodyWorld);
+	FTransform HisFeet() const;
+	void PlayHim(class UAnimSequence* Anim, bool bLoop);
+	static int32 PairingRowOf(const TCHAR* Move);
 	void BindWrestleKey();
 	void OnWrestleKey();
 	void BeginPlayerBout(int32 Who);

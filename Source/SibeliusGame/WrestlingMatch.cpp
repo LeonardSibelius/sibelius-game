@@ -259,6 +259,19 @@ void AWrestlingMat::PutBody(int32 Who, const FTransform& BodyWorld)
 }
 
 // Where the other half of a paired move puts its wrestler's body, given this half's body.
+int32 AWrestlingMat::PairingRowOf(const TCHAR* Move)
+{
+	using namespace WrestlingMatchDetail;
+	for (int32 Row = 0; Row < (int32)UE_ARRAY_COUNT(Pairings); ++Row)
+	{
+		if (FCString::Strcmp(Pairings[Row].Move, Move) == 0)
+		{
+			return Row;
+		}
+	}
+	return INDEX_NONE;
+}
+
 FTransform AWrestlingMat::PairedBody(int32 Pairing, bool bVictim, const FTransform& OtherBody) const
 {
 	using namespace WrestlingMatchDetail;

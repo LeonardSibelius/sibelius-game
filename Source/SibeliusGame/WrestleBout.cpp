@@ -31,8 +31,11 @@
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/SkeletalMesh.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 
@@ -43,6 +46,8 @@ namespace WrestleBoutDetail
 	constexpr float LockGap = 105.0f;       // feet to feet, locked up (her step corrects the rest)
 	constexpr float SlideCm = 55.0f;        // how far the pair travels as one wins
 	constexpr float CloseFor = 0.8f;        // seconds for her to step in and take hold
+	// His body for the bout: a real MetaHuman (the Refuser's), on the skeleton the pack plays on.
+	const TCHAR* const HisBodyPath = TEXT("/Game/MetaHumans/MH_Refuser/Body/SKM_MH_Refuser_BodyMesh.SKM_MH_Refuser_BodyMesh");
 
 	FTransform RootAt(const UAnimSequence* Anim, double Time)
 	{
@@ -168,14 +173,34 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 		SavedArmsMode = static_cast<uint8>(Arms->GetAnimationMode());
 		SavedArmsClass = Arms->GetAnimClass();
 		SavedArmsAt = Arms->GetRelativeLocation();
+		// REAL ARMS (Walt, 2026-12-01): the stand-in arms give way to a MetaHuman body, which can also
+		// play the pack's moves with her. Without it the stand-in arms stay, crouched, and reach.
+		SavedArmsMesh = Arms->GetSkeletalMeshAsset();
+		USkeletalMesh* Real = LoadObject<USkeletalMesh>(nullptr, HisBodyPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		bRealBody = Real != nullptr;
+		if (bRealBody)
+		{
+			Arms->SetSkeletalMeshAsset(Real);
+		}
 		Arms->SetAnimInstanceClass(UWrestleAnimInstance::StaticClass());
-		Arms->SetRelativeLocation(SavedArmsAt - FVector(0.0, 0.0, CrouchCm));
+		Arms->SetRelativeLocation(SavedArmsAt - FVector(0.0, 0.0, bRealBody ? 0.0 : CrouchCm));
 		// The game keeps his first-person body hidden (hidden in game); in a bout he sees his hands.
 		bSavedArmsVisible = Arms->GetVisibleFlag();
 		bSavedArmsHidden = Arms->bHiddenInGame;
 		Arms->SetVisibility(true, true);
 		Arms->SetHiddenInGame(false, true);
+		HimInActor = Arms->GetComponentTransform().GetRelativeTransform(Me->GetActorTransform());
 	}
+	// His body is placed by the bout, not by walking: no collision, no movement, and his body's
+	// facing kept apart from where he looks.
+	bSavedUseYaw = Me->bUseControllerRotationYaw;
+	Me->bUseControllerRotationYaw = false;
+	bSavedCollision = Me->GetActorEnableCollision();
+	Me->SetActorEnableCollision(false);
+	Me->GetCharacterMovement()->DisableMovement();
+	BoutLook = BoutLine.Rotation();
+	Takedowns = 0;
+	CountText.Reset();
 	if (UCameraComponent* Cam = Me->GetFirstPersonCameraComponent())
 	{
 		bSavedFirstPersonScale = Cam->bEnableFirstPersonScale;
@@ -211,6 +236,7 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	if (Idle)
 	{
 		PlayOn(Who, Idle, true);
+		PlayHim(Idle, true);
 	}
 	Hold = EHold::Squared;
 	HoldAge = 0.0f;
@@ -223,6 +249,8 @@ void AWrestlingMat::StartLockUp()
 	{
 		PlayOn(Foe, Lock, true);
 	}
+	PlayHim(Clip(TEXT("Wrestling_Paired"), TEXT("Wrestling_Paired_TestOfStrength_Loop_Vic")), true);
+	CountText.Reset();
 	Hold = EHold::Closing;
 	HoldAge = 0.0f;
 	Balance = 0.0f;
@@ -248,11 +276,24 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	PhaseAge += Dt;
 	HoldAge += Dt;
 	BoutClock += Dt;
+	// -WrestleLeave: the lab steps out after half a minute, to prove he gets his own body back.
+	static const bool bLabLeaves = FParse::Param(FCommandLine::Get(), TEXT("WrestleLeave"));
+	if (bLabBout && bLabLeaves && BoutClock > 30.0f)
+	{
+		EndPlayerBout();
+		UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout over: body %s, hidden %d, movement %d, collision %d, look ignored %d"),
+			Me->GetFirstPersonMesh() && Me->GetFirstPersonMesh()->GetSkeletalMeshAsset() ? *Me->GetFirstPersonMesh()->GetSkeletalMeshAsset()->GetName() : TEXT("-"),
+			Me->GetFirstPersonMesh() ? (int32)Me->GetFirstPersonMesh()->bHiddenInGame : -1,
+			(int32)Me->GetCharacterMovement()->MovementMode.GetValue(), (int32)Me->GetActorEnableCollision(), (int32)PC->IsLookInputIgnored());
+		return;
+	}
 	const FString Name = W[Foe].Name.ToUpper();
 
 	// HIS EFFORT: the mouse pushed forward, W, the left stick, the right trigger.
 	float Effort = 0.0f;
-	const bool bLabLeans = FMath::Fmod(BoutClock, 9.0f) < 6.0f;   // the lab leans in, then eases off
+	// The lab leans in, then eases off; with -WrestleLose it never pushes, so she wins.
+	static const bool bLabLoses = FParse::Param(FCommandLine::Get(), TEXT("WrestleLose"));
+	const bool bLabLeans = !bLabLoses && FMath::Fmod(BoutClock, 9.0f) < 6.0f;
 	if (bLabBout && bLabKeys && bLabLeans != bLabWDown)
 	{
 		// -WrestleKeys: the lab presses the real W key, so the same path as his hands is tested.
@@ -332,7 +373,16 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			: Balance < -0.5f ? TEXT("She's driving you back - PUSH!      leave [E]")
 			: TEXT("PUSH: hold W or the left mouse button      leave [E]");
 
-		if (Balance >= 1.0f || Balance <= -1.0f)
+		if ((Balance >= 1.0f || Balance <= -1.0f) && bRealBody)
+		{
+			// STEP 2: the winner throws the other and covers; the referee counts.
+			const bool bHeWins = Balance > 0.0f;
+			Jolt = bHeWins ? 0.5f : 2.0f;
+			Rumble(PC, 1.0f, bHeWins ? 0.3f : 0.6f);
+			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: %s the lock-up after %.1f s; the takedown."), bHeWins ? TEXT("he wins") : TEXT("she wins"), BoutClock);
+			PlanTakedown(bHeWins);
+		}
+		else if (Balance >= 1.0f || Balance <= -1.0f)
 		{
 			const bool bHeWins = Balance > 0.0f;
 			Hold = bHeWins ? EHold::Won : EHold::Lost;
@@ -349,6 +399,25 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 		break;
 	}
+
+	case EHold::Moves:
+		// The takedown plays out; the count shows as each tap lands.
+		if (!bBoutSaid && !BoutNow.Say.IsEmpty() && HoldAge >= BoutStepLen * 0.8f)
+		{
+			bBoutSaid = true;
+			CountText = BoutNow.Say;
+			if (Sign)
+			{
+				Sign->SetText(FText::FromString(CountText));
+			}
+			Rumble(PC, 0.6f, 0.2f);
+		}
+		BoutPrompt = CountText.IsEmpty() ? FString(TEXT("leave [E]")) : CountText + TEXT("      leave [E]");
+		if (HoldAge >= BoutStepLen)
+		{
+			BeginBoutStep();
+		}
+		break;
 
 	case EHold::Won:
 	case EHold::Lost:
@@ -373,13 +442,17 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	}
 	const bool bLocked = Hold == EHold::Closing || Hold == EHold::Struggle;
 
-	// WHERE THEY STAND: the pair slides along the line with whoever is winning.
-	const FVector PairMid = BoutCentre + BoutLine * (static_cast<double>(Balance) * SlideCm);
-	const FVector MyFeet = PairMid - BoutLine * (0.5 * BoutGap);
-	const FVector HerFeet = PairMid + BoutLine * (0.5 * BoutGap) + FoeFix;
-	const double Half = Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	Me->SetActorLocation(FVector(MyFeet.X, MyFeet.Y, MatZ + Half + 1.0), false, nullptr, ETeleportType::TeleportPhysics);
-	PutBody(Foe, RootAt(Play[Foe].Anim, 0.0).Inverse() * FeetFacing(HerFeet, -BoutLine));
+	// WHERE THEY STAND: the pair slides along the line with whoever is winning. (In the moves each
+	// step places them once and the clips carry them.)
+	const bool bMoves = Hold == EHold::Moves;
+	if (!bMoves)
+	{
+		const FVector PairMid = BoutCentre + BoutLine * (static_cast<double>(Balance) * SlideCm);
+		const FVector MyFeet = FVector(PairMid.X, PairMid.Y, MatZ) - BoutLine * (0.5 * BoutGap);
+		const FVector HerFeet = PairMid + BoutLine * (0.5 * BoutGap) + FoeFix;
+		PutHim(RootAt(HisClip, 0.0).Inverse() * FeetFacing(MyFeet, BoutLine));
+		PutBody(Foe, RootAt(Play[Foe].Anim, 0.0).Inverse() * FeetFacing(HerFeet, -BoutLine));
+	}
 	TickGround(Foe, Dt);
 	Play[Foe].Age += Dt;
 
@@ -391,6 +464,15 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	Look.Pitch = -10.0f - 3.0f * Balance + 3.5f * Jolt;
 	Look.Yaw += FMath::Sin(BoutClock * 3.1f) * 0.7f * Strain;
 	Look.Roll = bLocked ? FMath::Sin(BoutClock * 5.3f) * (0.5f + 2.0f * Strain) : 0.0f;
+	if (bMoves)
+	{
+		// In a throw or a pin his eyes stay on her, eased, level: dramatic, not dizzying.
+		FRotator OnHer = (Hers->GetBoneLocation(TEXT("head")) - Cam->GetComponentLocation()).Rotation();
+		OnHer.Roll = 0.0f;
+		Look = FMath::RInterpTo(BoutLook, OnHer, Dt, 4.0f);
+		Look.Pitch = FMath::Clamp(static_cast<float>(Look.Pitch), -70.0f, 60.0f);
+	}
+	BoutLook = Look;
 	PC->SetControlRotation(Look);
 
 	// HANDS. His come forward to the grip (or up to guard); hers meet his, palm to palm, her
@@ -401,16 +483,19 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	const FVector Grip = Head + BoutLine * (bLocked ? 48.0 + 6.0 * Balance : 32.0) - Up * (bLocked ? 22.0 : 30.0);
 	if (UWrestleAnimInstance* Mine = PlayerOf(Me->GetFirstPersonMesh()))
 	{
-		Mine->SetReach(0, Grip - Right * 17.0 - BoutLine * 6.0, 1.0f);
-		Mine->SetReach(1, Grip + Right * 17.0 - BoutLine * 6.0, 1.0f);
+		// With his real body the clip carries his arms except in the grip itself; the stand-in
+		// arms (no clip) always reach, to the grip or up to guard.
+		const float Hands = bMoves ? 0.0f : (bLocked || !bRealBody) ? 1.0f : 0.0f;
+		Mine->SetReach(0, Grip - Right * 17.0 - BoutLine * 6.0, Hands);
+		Mine->SetReach(1, Grip + Right * 17.0 - BoutLine * 6.0, Hands);
 		// Fingers up, palms to her, index fingers toward the middle (Walt: "should be pointed up").
-		Mine->SetHandAim(0, Up, Right, 1.0f);
-		Mine->SetHandAim(1, Up, -Right, 1.0f);
+		Mine->SetHandAim(0, Up, Right, Hands);
+		Mine->SetHandAim(1, Up, -Right, Hands);
 		Mine->SetLook(FVector::ZeroVector, 0.0f);
 	}
 	if (UWrestleAnimInstance* Theirs = PlayerOf(Hers))
 	{
-		Theirs->SetLook(Head, 1.0f);
+		Theirs->SetLook(Head, bMoves ? 0.0f : 1.0f);
 		Theirs->SetReach(1, Grip - Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
 		Theirs->SetReach(0, Grip + Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
 		// She shifts her feet a little so her own arms are about the right length for the grip.
@@ -457,6 +542,10 @@ void AWrestlingMat::EndPlayerBout()
 	{
 		if (USkeletalMeshComponent* Arms = Me->GetFirstPersonMesh())
 		{
+			if (SavedArmsMesh)
+			{
+				Arms->SetSkeletalMeshAsset(SavedArmsMesh);
+			}
 			Arms->SetRelativeLocation(SavedArmsAt);
 			Arms->SetVisibility(bSavedArmsVisible, true);
 			Arms->SetHiddenInGame(bSavedArmsHidden, true);
@@ -469,6 +558,10 @@ void AWrestlingMat::EndPlayerBout()
 				Arms->SetAnimationMode(static_cast<EAnimationMode::Type>(SavedArmsMode));
 			}
 		}
+		Me->bUseControllerRotationYaw = bSavedUseYaw;
+		Me->SetActorEnableCollision(bSavedCollision);
+		Me->SetActorRotation(FRotator(0.0, Me->GetActorRotation().Yaw, 0.0));
+		Me->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		if (UCameraComponent* Cam = Me->GetFirstPersonCameraComponent())
 		{
 			Cam->bEnableFirstPersonScale = bSavedFirstPersonScale;
@@ -483,9 +576,193 @@ void AWrestlingMat::EndPlayerBout()
 		PC->SetControlRotation(FRotator(Now.Pitch, Now.Yaw, 0.0));
 	}
 	bPlayerBout = false;
+	BoutSteps.Reset();
 	Foe = -1;
 	BoutPrompt.Reset();
 	UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he steps out; the match starts again."));
 	Phase = EPhase::Match;
 	StartMatch();
+}
+
+// ---- STEP 2: TAKEDOWNS -------------------------------------------------------------------------
+
+void AWrestlingMat::PlayHim(UAnimSequence* Anim, bool bLoop)
+{
+	APlayerController* PC = nullptr;
+	ASibeliusGameCharacter* Me = WrestleBoutDetail::Him(GetWorld(), PC);
+	USkeletalMeshComponent* Arms = Me ? Me->GetFirstPersonMesh() : nullptr;
+	if (!Arms || !bRealBody || !Anim)
+	{
+		HisClip = nullptr;   // the stand-in arms cannot play the pack: they stand in their own pose
+		return;
+	}
+	HisClip = Anim;
+	Arms->SetAnimation(Anim);   // his body's player is the wrestling player: the single-node calls reach it
+	Arms->Play(bLoop);
+}
+
+FTransform AWrestlingMat::HisFeet() const
+{
+	APlayerController* PC = nullptr;
+	ASibeliusGameCharacter* Me = WrestleBoutDetail::Him(GetWorld(), PC);
+	USkeletalMeshComponent* Arms = Me ? Me->GetFirstPersonMesh() : nullptr;
+	return Arms ? Arms->GetBoneTransform(0) : FTransform::Identity;   // his root bone, in the world
+}
+
+void AWrestlingMat::PutHim(const FTransform& BodyWorld)
+{
+	APlayerController* PC = nullptr;
+	ASibeliusGameCharacter* Me = WrestleBoutDetail::Him(GetWorld(), PC);
+	if (!Me)
+	{
+		return;
+	}
+	// His body hangs off his actor (capsule, then mesh, then the first-person body): move the actor
+	// so that body lands where it should. Upright: only the yaw is taken.
+	const FTransform Actor = HimInActor.Inverse() * BodyWorld;
+	Me->SetActorLocationAndRotation(Actor.GetLocation(), FRotator(0.0, Actor.Rotator().Yaw, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AWrestlingMat::PlanTakedown(bool bHeWins)
+{
+	const FString Name = W[Foe].Name.ToUpper();
+	auto Paired = [this](const TCHAR* Move, const TCHAR* Half)
+	{
+		return Clip(TEXT("Wrestling_Paired"), FString::Printf(TEXT("Wrestling_Paired_%s_%s"), Move, Half));
+	};
+	auto Pin = [this](const TCHAR* Part, const TCHAR* Who)
+	{
+		return Clip(TEXT("Wrestling_Pin"), FString::Printf(TEXT("Wrestling_Pin_%s_%s"), Part, Who));
+	};
+	// The winner is the attacker throughout: he throws and covers, or she does.
+	auto Mine = [&](const TCHAR* Part) { return Pin(Part, bHeWins ? TEXT("Attacker") : TEXT("Victim")); };
+	auto Hers = [&](const TCHAR* Part) { return Pin(Part, bHeWins ? TEXT("Victim") : TEXT("Attacker")); };
+	auto Ref = [this](const TCHAR* Part) { return Clip(TEXT("Wrestling_Pin"), FString::Printf(TEXT("Wrestling_Pin_Referee_%s"), Part)); };
+	const int32 ThrowRow = PairingRowOf(TEXT("HipThrow"));
+	const int32 PinRow = PairingRowOf(TEXT("Pin"));
+	// His third takedown of the bout is counted out; before that she kicks out at two. Hers on him:
+	// he kicks out at two (the fight to escape is step 3).
+	const bool bCountOut = bHeWins && Takedowns >= 2;
+	if (bHeWins)
+	{
+		++Takedowns;
+	}
+	auto Add = [this, bHeWins](UAnimSequence* MyClip, UAnimSequence* HerClip, UAnimSequence* RefClip, int32 Row, bool bAnchorMe, const FString& Say)
+	{
+		FBoutStep S;
+		S.Mine = MyClip;
+		S.Hers = HerClip;
+		S.Ref = RefClip;
+		S.Row = Row;
+		S.bAnchorMe = bAnchorMe;
+		S.bHeAttacks = bHeWins;
+		S.Say = Say;
+		BoutSteps.Add(S);
+	};
+	BoutSteps.Reset();
+	// The throw: the winner's feet carry on, the other is placed by the pack's hip-throw pairing.
+	Add(Paired(TEXT("HipThrow"), bHeWins ? TEXT("Att") : TEXT("Vic")), Paired(TEXT("HipThrow"), bHeWins ? TEXT("Vic") : TEXT("Att")),
+		nullptr, ThrowRow, bHeWins, FString());
+	// The cover, anchored on the one who is down, as the match does it; the referee comes in.
+	Add(Mine(TEXT("Start")), Hers(TEXT("Start")), Ref(TEXT("Start")), PinRow, !bHeWins, FString());
+	Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("1"));
+	Add(Mine(TEXT("Loop02")), Hers(TEXT("Loop02")), Ref(TEXT("Tap01")), PinRow, !bHeWins, TEXT("2"));
+	if (bCountOut)
+	{
+		Add(Mine(TEXT("Loop01")), Hers(TEXT("Loop01")), Ref(TEXT("Tap02")), PinRow, !bHeWins, TEXT("3"));
+		Add(Mine(TEXT("End")), Hers(TEXT("End")), Ref(TEXT("End")), PinRow, !bHeWins, FString::Printf(TEXT("YOU BEAT %s!"), *Name));
+		Takedowns = 0;
+	}
+	else
+	{
+		Add(Mine(TEXT("Failure")), Hers(TEXT("Failure")), Ref(TEXT("End")), PinRow, !bHeWins,
+			bHeWins ? FString::Printf(TEXT("%s KICKS OUT!"), *Name) : FString(TEXT("YOU KICK OUT!")));
+	}
+	// Up again: whoever was down gets up; the other waits.
+	UAnimSequence* Rise = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
+	UAnimSequence* Wait = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
+	Add(bHeWins ? Wait : Rise, bHeWins ? Rise : Wait, nullptr, INDEX_NONE, true, FString());
+
+	Hold = EHold::Moves;
+	CountText.Reset();
+	BeginBoutStep();
+}
+
+void AWrestlingMat::BeginBoutStep()
+{
+	using namespace WrestleBoutDetail;
+	HoldAge = 0.0f;
+	bBoutSaid = false;
+	USkeletalMeshComponent* Hers = MatchBody(Foe);
+	if (BoutSteps.Num() == 0 || !Hers)
+	{
+		// Done: square up again where they stand.
+		const FVector MyAt = HisFeet().GetLocation();
+		const FVector HerAt = FeetNow(Foe).GetLocation();
+		FVector Line = HerAt - MyAt;
+		Line.Z = 0.0;
+		if (!Line.IsNearlyZero())
+		{
+			BoutLine = Line.GetSafeNormal();
+		}
+		BoutCentre = FVector(0.5 * (MyAt.X + HerAt.X), 0.5 * (MyAt.Y + HerAt.Y), MatZ);
+		BoutGap = FMath::Clamp(static_cast<float>(Line.Size()), LockGap, SquaredGap);
+		Balance = 0.0f;
+		FoeFix = FVector::ZeroVector;
+		if (UAnimSequence* Idle = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01")))
+		{
+			PlayOn(Foe, Idle, true);
+			PlayHim(Idle, true);
+		}
+		if (Sign)
+		{
+			Sign->SetText(FText::FromString(FString::Printf(TEXT("YOU  vs  %s"), *W[Foe].Name.ToUpper())));
+		}
+		Hold = EHold::Squared;
+		UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: up again, squared."));
+		return;
+	}
+	BoutNow = BoutSteps[0];
+	BoutSteps.RemoveAt(0);
+
+	const FTransform MyFeet = HisFeet();
+	const FTransform HerFeet = FeetNow(Foe);
+	FTransform MyBody = RootAt(BoutNow.Mine, 0.0).Inverse() * MyFeet;
+	FTransform HerBody = RootAt(BoutNow.Hers, 0.0).Inverse() * HerFeet;
+	if (BoutNow.Row != INDEX_NONE)
+	{
+		// PairedBody(row, victim?, the other's body): the anchor's feet carry on, the other is
+		// placed where the pack's demo stands her.
+		if (BoutNow.bAnchorMe)
+		{
+			HerBody = PairedBody(BoutNow.Row, BoutNow.bHeAttacks, MyBody);
+		}
+		else
+		{
+			MyBody = PairedBody(BoutNow.Row, !BoutNow.bHeAttacks, HerBody);
+		}
+	}
+	PutHim(MyBody);
+	PutBody(Foe, HerBody);
+	PlayHim(BoutNow.Mine, false);
+	if (BoutNow.Hers)
+	{
+		PlayOn(Foe, BoutNow.Hers, false);
+	}
+	// The referee kneels beside them, across from the line between the two bodies.
+	if (BoutNow.Ref && RefBody)
+	{
+		const FVector Mid = 0.5 * (MyBody.GetLocation() + HerBody.GetLocation());
+		FVector Across = FVector::CrossProduct(FVector::UpVector, HerBody.GetLocation() - MyBody.GetLocation());
+		Across.Z = 0.0;
+		Across = Across.IsNearlyZero() ? FVector::RightVector : Across.GetSafeNormal();
+		const FVector RefAt = FVector(Mid.X, Mid.Y, MatZ) + Across * 120.0;
+		PlayOn(2, BoutNow.Ref, false);
+		PutBody(2, RootAt(BoutNow.Ref, 0.0).Inverse() * FeetFacing(RefAt, -Across));
+	}
+	BoutStepLen = FMath::Max(BoutNow.Mine ? BoutNow.Mine->GetPlayLength() : 0.0f, BoutNow.Hers ? BoutNow.Hers->GetPlayLength() : 0.0f);
+	BoutStepLen = FMath::Max(BoutStepLen, 0.3f);
+	UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout step: %s | %s | %s %s"),
+		BoutNow.Mine ? *BoutNow.Mine->GetName() : TEXT("-"), BoutNow.Hers ? *BoutNow.Hers->GetName() : TEXT("-"),
+		BoutNow.Ref ? *BoutNow.Ref->GetName() : TEXT("-"), *BoutNow.Say);
 }
