@@ -353,15 +353,17 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		FoeNextSurge -= Dt;
 		if (FoeNextSurge <= 0.0f)
 		{
-			FoeSurge = 0.5f;
+			FoeSurge = 0.4f;
 			FoeNextSurge = Rng.FRandRange(1.8f, 3.6f);
 			Jolt = 1.0f;
 			Rumble(PC, 0.85f, 0.35f);
 		}
 		FoeSurge = FMath::FInterpConstantTo(FoeSurge, 0.0f, Dt, 0.8f);
-		FoeStamina = FMath::Max(0.55f, FoeStamina - Dt * 0.025f);
+		FoeStamina = FMath::Max(0.5f, FoeStamina - Dt * 0.05f);
 		FoeForce = FoeStamina * (0.48f + 0.12f * FMath::Sin(BoutClock * 1.7f)) + FoeSurge;
-		Balance = FMath::Clamp(Balance + (HisPush - FoeForce) * 0.45f * Dt, -1.0f, 1.0f);
+		// Quick (Walt, 2026-12-01: "can the lock-up be won in less than ten seconds please?"): held
+		// steadily, about five seconds; not pushing, she wins in about three.
+		Balance = FMath::Clamp(Balance + (HisPush - FoeForce) * 0.9f * Dt, -1.0f, 1.0f);
 
 		NextRumble -= Dt;
 		if (NextRumble <= 0.0f)
