@@ -410,8 +410,14 @@ private:
 		bool bAnchorMe = true;                 // whose feet carry on; the other is placed by the pairing
 		bool bHeAttacks = true;
 		FString Say;                           // shown as the step ends: the count
+		bool bKickable = false;                // she has him pinned: he can fight out (until the "3" shows)
 	};
 	TArray<FBoutStep> BoutSteps;
+	// STEP 3 (Walt, 2026-12-01 "Kick out yourself"): under her pin he pushes to fill this; full, he
+	// kicks out. Holding fills it slowly, each fresh shove (tap) adds a burst; she presses it down.
+	float KickOut = 0.0f;
+	bool bWasShoving = false;
+	void KickOutNow();
 	FBoutStep BoutNow;
 	float BoutStepLen = 0.0f;
 	bool bBoutSaid = false;
