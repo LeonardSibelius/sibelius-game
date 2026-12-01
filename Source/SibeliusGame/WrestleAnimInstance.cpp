@@ -4,6 +4,7 @@
 #include "Animation/AnimNodeBase.h"                 // FPoseContext
 #include "Animation/AnimSingleNodeInstanceProxy.h"
 #include "BoneContainer.h"
+#include "Math/RotationMatrix.h"
 #include "TwoBoneIK.h"                              // AnimationCore::SolveTwoBoneIK
 
 namespace WrestleAnimNS
@@ -59,6 +60,9 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 		{
 			ReachTarget[Side] = Owner->ReachTarget[Side];
 			ReachWeight[Side] = FMath::FInterpConstantTo(ReachWeight[Side], Owner->ReachWant[Side], DeltaSeconds, 5.0f);
+			AimFingers[Side] = Owner->AimFingers[Side];
+			AimIndexSide[Side] = Owner->AimIndexSide[Side];
+			AimWeight[Side] = FMath::FInterpConstantTo(AimWeight[Side], Owner->AimWant[Side], DeltaSeconds, 5.0f);
 		}
 	}
 
@@ -96,6 +100,14 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 				Reach(Pose, Side, ToWorld.InverseTransformPosition(ReachTarget[Side]), ReachWeight[Side]);
 			}
 		}
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (AimWeight[Side] > 0.01f)
+			{
+				Aim(Pose, Side, ToWorld.InverseTransformVectorNoScale(AimFingers[Side]),
+					ToWorld.InverseTransformVectorNoScale(AimIndexSide[Side]), AimWeight[Side]);
+			}
+		}
 		if (LookWeight > 0.01f)
 		{
 			Look(Pose, ToWorld.InverseTransformPosition(LookTarget), LookWeight);
@@ -120,6 +132,12 @@ private:
 		Upper[1] = Find(TEXT("upperarm_r"));
 		Lower[1] = Find(TEXT("lowerarm_r"));
 		Hand[1] = Find(TEXT("hand_r"));
+		MiddleRoot[0] = Find(TEXT("middle_01_l"));
+		MiddleRoot[1] = Find(TEXT("middle_01_r"));
+		IndexRoot[0] = Find(TEXT("index_01_l"));
+		IndexRoot[1] = Find(TEXT("index_01_r"));
+		PinkyRoot[0] = Find(TEXT("pinky_01_l"));
+		PinkyRoot[1] = Find(TEXT("pinky_01_r"));
 
 		/* WHICH WAY THE FACE POINTS, in the head bone's own axes. A skeletal mesh faces +Y in its
 		   own space, so in the reference pose the face looks along +Y; carried into the head's
@@ -198,8 +216,40 @@ private:
 		SetComponentSpace(Pose, Hand[Side], HandCS);
 	}
 
+	/* TURN A HAND: the frame its fingers and knuckles make now (fingers from the wrist to the
+	   middle finger's root, the knuckle line from the little finger's root to the index finger's)
+	   is turned onto the wanted one. Measured from the bones, so it needs no knowledge of how
+	   this skeleton's hand bone happens to be oriented. */
+	void Aim(FCompactPose& Pose, int32 Side, const FVector& FingersCS, const FVector& IndexSideCS, float Weight)
+	{
+		using namespace WrestleAnimNS;
+		if (!Hand[Side].IsValid() || !MiddleRoot[Side].IsValid() || !IndexRoot[Side].IsValid() || !PinkyRoot[Side].IsValid())
+		{
+			return;
+		}
+		FTransform HandCS = ComponentSpace(Pose, Hand[Side]);
+		const FVector Fingers = (ComponentSpace(Pose, MiddleRoot[Side]).GetLocation() - HandCS.GetLocation()).GetSafeNormal();
+		FVector Knuckles = ComponentSpace(Pose, IndexRoot[Side]).GetLocation() - ComponentSpace(Pose, PinkyRoot[Side]).GetLocation();
+		Knuckles = (Knuckles - Fingers * FVector::DotProduct(Knuckles, Fingers)).GetSafeNormal();
+		const FVector WantFingers = FingersCS.GetSafeNormal();
+		FVector WantKnuckles = IndexSideCS - WantFingers * FVector::DotProduct(IndexSideCS, WantFingers);
+		WantKnuckles = WantKnuckles.GetSafeNormal();
+		if (Fingers.IsNearlyZero() || Knuckles.IsNearlyZero() || WantFingers.IsNearlyZero() || WantKnuckles.IsNearlyZero())
+		{
+			return;
+		}
+		const FQuat Now = FRotationMatrix::MakeFromXY(Fingers, Knuckles).ToQuat();
+		const FQuat Want = FRotationMatrix::MakeFromXY(WantFingers, WantKnuckles).ToQuat();
+		const FQuat Turn = FQuat::Slerp(FQuat::Identity, Want * Now.Inverse(), Weight);
+		HandCS.SetRotation((Turn * HandCS.GetRotation()).GetNormalized());
+		SetComponentSpace(Pose, Hand[Side], HandCS);
+	}
+
 	FVector LookTarget = FVector::ZeroVector;
 	float LookWeight = 0.0f;
+	FVector AimFingers[2] = { FVector::UpVector, FVector::UpVector };
+	FVector AimIndexSide[2] = { FVector::RightVector, FVector::RightVector };
+	float AimWeight[2] = { 0.0f, 0.0f };
 	FVector ReachTarget[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	float ReachWeight[2] = { 0.0f, 0.0f };
 	FVector ClipHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
@@ -212,6 +262,9 @@ private:
 	FCompactPoseBoneIndex Upper[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
 	FCompactPoseBoneIndex Lower[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
 	FCompactPoseBoneIndex Hand[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
+	FCompactPoseBoneIndex MiddleRoot[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
+	FCompactPoseBoneIndex IndexRoot[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
+	FCompactPoseBoneIndex PinkyRoot[2] = { FCompactPoseBoneIndex(INDEX_NONE), FCompactPoseBoneIndex(INDEX_NONE) };
 	FVector HeadFace = FVector(0.0, 1.0, 0.0);
 };
 

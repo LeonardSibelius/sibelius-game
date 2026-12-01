@@ -48,6 +48,18 @@ public:
 		}
 	}
 
+	/** Side 0 = hand_l, 1 = hand_r: turn the hand so its fingers point along Fingers and its index
+	 *  finger lies towards IndexSide (world directions) - e.g. fingers up, palm forward. */
+	void SetHandAim(int32 Side, const FVector& Fingers, const FVector& IndexSide, float Weight)
+	{
+		if (Side == 0 || Side == 1)
+		{
+			AimFingers[Side] = Fingers;
+			AimIndexSide[Side] = IndexSide;
+			AimWant[Side] = FMath::Clamp(Weight, 0.0f, 1.0f);
+		}
+	}
+
 	/** Where the clip itself had this hand, in the world, a frame or two ago (before any reach). */
 	FVector GetClipHand(int32 Side) const { return ClipHand[Side == 1 ? 1 : 0]; }
 
@@ -64,6 +76,9 @@ private:
 	float ReachWant[2] = { 0.0f, 0.0f };
 	FVector ClipHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	bool bClipHands = false;
+	FVector AimFingers[2] = { FVector::UpVector, FVector::UpVector };
+	FVector AimIndexSide[2] = { FVector::RightVector, FVector::RightVector };
+	float AimWant[2] = { 0.0f, 0.0f };
 
 	friend struct FWrestleProxy;
 };

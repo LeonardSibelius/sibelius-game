@@ -195,10 +195,16 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 		PlayOn(Other, Idle, true);
 		PutBody(Other, RootAt(Idle, 0.0).Inverse() * FeetFacing(BoutCentre + Side * 230.0, -Side));
 	}
-	if (RefBody && Idle)
+	// The referee stands upright to watch - the last frame of her count, as in the match's pauses
+	// (Walt, 2026-12-01: she was "crouching like she wants to fight also").
+	UAnimSequence* Upright = Clip(TEXT("Wrestling_Pin"), TEXT("Wrestling_Pin_Referee_End"));
+	if (RefBody && Upright)
 	{
-		PlayOn(2, Idle, true);
-		PutBody(2, RootAt(Idle, 0.0).Inverse() * RefPost);
+		const double End = Upright->GetPlayLength();
+		PlayOn(2, Upright, false);
+		RefBody->SetPosition(static_cast<float>(End), false);
+		Play[2].Age = Play[2].Length;
+		PutBody(2, RootAt(Upright, End).Inverse() * RefPost);
 	}
 	if (Idle)
 	{
@@ -381,6 +387,9 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	{
 		Mine->SetReach(0, Grip - Right * 17.0 - BoutLine * 6.0, 1.0f);
 		Mine->SetReach(1, Grip + Right * 17.0 - BoutLine * 6.0, 1.0f);
+		// Fingers up, palms to her, index fingers toward the middle (Walt: "should be pointed up").
+		Mine->SetHandAim(0, Up, Right, 1.0f);
+		Mine->SetHandAim(1, Up, -Right, 1.0f);
 		Mine->SetLook(FVector::ZeroVector, 0.0f);
 	}
 	if (UWrestleAnimInstance* Theirs = PlayerOf(Hers))
