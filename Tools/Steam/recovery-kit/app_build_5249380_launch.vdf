@@ -17,7 +17,7 @@
 "appbuild"
 {
 	"appid"			"5249380"
-	"desc"			"v2.8.2, chat off - wrestlers look at each other, the referee watches the pair, hands meet and hold in the test of strength (builds before this one list the earlier versions)"
+	"desc"			"v2.9.0, chat off - wrestle an agent yourself in first person: lock-up, push, throws, pins and the referee count; your own real arms"
 
 	"buildoutput"	"SET-BY-SCRIPT"
 	"contentroot"	"SET-BY-SCRIPT"

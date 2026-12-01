@@ -276,6 +276,12 @@ foreach ($rel in "Wrestling_Paired\Wrestling_Paired_TestOfStrength_Loop_Att","Wr
                  "Wrestling_Pin\Wrestling_Pin_Referee_Loop") {
   $checks["wrestling clip $rel"] = "$cooked\Wrestler_Finishers_Volume2\Anim_Seq\$rel.uasset"
 }
+# 2.9.0: his body in his own bout, and the clips of the takedown.
+$checks["his wrestling body"] = "$cooked\MetaHumans\MH_Refuser\Body\SKM_MH_Refuser_BodyMesh.uasset"
+foreach ($rel in "Wrestling_Paired\Wrestling_Paired_TestOfStrength_Loop_Vic","Wrestling_Paired\Wrestling_Paired_HipThrow_Att",
+                 "Wrestling_Pin\Wrestling_Pin_Failure_Victim","Wrestling_Pin\Wrestling_Pin_Referee_Tap02","Wrestling_Pin\Wrestling_Pin_End_Attacker") {
+  $checks["bout clip $rel"] = "$cooked\Wrestler_Finishers_Volume2\Anim_Seq\$rel.uasset"
+}
 foreach ($name in "SM_Chalice_01a","SM_Chalice_02b") {
   $checks["treasure $name"] = "$cooked\AncientTreasures\Meshes\$name.uasset"
 }
