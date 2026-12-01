@@ -33,6 +33,7 @@
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
 
 namespace WrestleBoutDetail
@@ -94,7 +95,8 @@ void AWrestlingMat::BindWrestleKey()
 				bWrestleKeyBound = true;
 			}
 		}
-		bLabBout = FParse::Param(FCommandLine::Get(), TEXT("WrestleMe"));
+		bLabKeys = FParse::Param(FCommandLine::Get(), TEXT("WrestleKeys"));
+		bLabBout = bLabKeys || FParse::Param(FCommandLine::Get(), TEXT("WrestleMe"));
 	}
 	// The lab steps in by itself a few seconds into the match.
 	if (bLabBout && !bLabBoutDone && Phase == EPhase::Match && PhaseAge > 4.0f)
@@ -250,9 +252,17 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 
 	// HIS EFFORT: the mouse pushed forward, W, the left stick, the right trigger.
 	float Effort = 0.0f;
-	if (bLabBout)
+	const bool bLabLeans = FMath::Fmod(BoutClock, 9.0f) < 6.0f;   // the lab leans in, then eases off
+	if (bLabBout && bLabKeys && bLabLeans != bLabWDown)
 	{
-		Effort = FMath::Fmod(BoutClock, 9.0f) < 6.0f ? 0.85f : 0.1f;   // the lab leans in, then eases off
+		// -WrestleKeys: the lab presses the real W key, so the same path as his hands is tested.
+		bLabWDown = bLabLeans;
+		PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::W,
+			bLabLeans ? IE_Pressed : IE_Released, bLabLeans ? 1.0f : 0.0f, false, FPlatformTime::Cycles64()));
+	}
+	if (bLabBout && !bLabKeys)
+	{
+		Effort = bLabLeans ? 0.85f : 0.1f;
 	}
 	else
 	{
@@ -260,7 +270,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		PC->GetInputMouseDelta(DX, DY);
 		// By speed, not by the frame: a steady shove forward is full effort at any frame rate.
 		Effort = FMath::Clamp(static_cast<float>(DY / FMath::Max(Dt, 0.001f)) * 0.004f, 0.0f, 1.0f);
-		if (PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::Up))
+		if (PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::Up) || PC->IsInputKeyDown(EKeys::LeftMouseButton))
 		{
 			Effort = FMath::Max(Effort, 0.8f);
 		}
@@ -276,8 +286,10 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		BoutGap = FMath::FInterpTo(BoutGap, SquaredGap, Dt, 3.0f);
 		FoeFix = FMath::VInterpTo(FoeFix, FVector::ZeroVector, Dt, 3.0f);
 		Balance = FMath::FInterpTo(Balance, 0.0f, Dt, 1.5f);
-		BoutPrompt = FString::Printf(TEXT("%s squares up to you:   lock up [X]      leave [E]"), *Name);
-		if (bLabBout && HoldAge > 1.5f)
+		BoutPrompt = FString::Printf(TEXT("%s squares up to you:   push (hold W or the left mouse button) to lock up      leave [E]"), *Name);
+		// Leaning in starts it (Walt, 2026-12-01: "W and left mouse button do nothing"); the very
+		// first lock-up of a bout starts by itself after a moment.
+		if (HoldAge > 0.4f && (Effort > 0.5f || (BoutClock < 4.0f && HoldAge > 1.5f)))
 		{
 			StartLockUp();
 		}
@@ -285,7 +297,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 
 	case EHold::Closing:
 		BoutGap = FMath::Lerp(SquaredGap, LockGap, FMath::SmoothStep(0.0f, 1.0f, HoldAge / CloseFor));
-		BoutPrompt = TEXT("PUSH: mouse forward or hold W      leave [E]");
+		BoutPrompt = TEXT("PUSH: hold W or the left mouse button      leave [E]");
 		if (HoldAge >= CloseFor)
 		{
 			Hold = EHold::Struggle;
@@ -318,7 +330,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 		BoutPrompt = Balance > 0.5f ? TEXT("She's giving way - KEEP PUSHING      leave [E]")
 			: Balance < -0.5f ? TEXT("She's driving you back - PUSH!      leave [E]")
-			: TEXT("PUSH: mouse forward or hold W      leave [E]");
+			: TEXT("PUSH: hold W or the left mouse button      leave [E]");
 
 		if (Balance >= 1.0f || Balance <= -1.0f)
 		{
@@ -342,9 +354,13 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	case EHold::Lost:
 		BoutGap = FMath::FInterpTo(BoutGap, SquaredGap, Dt, 2.0f);
 		BoutPrompt = Hold == EHold::Won
-			? FString::Printf(TEXT("You broke %s's grip!   lock up again [X]      leave [E]"), *Name)
-			: FString::Printf(TEXT("%s drove you back!   lock up again [X]      leave [E]"), *Name);
-		if (HoldAge > Play[Foe].Length + 0.3f)
+			? FString::Printf(TEXT("You broke %s's grip!   push to lock up again      leave [E]"), *Name)
+			: FString::Printf(TEXT("%s drove you back!   push to lock up again      leave [E]"), *Name);
+		if (HoldAge > 0.8f && Effort > 0.5f && HisPush < 0.3f)
+		{
+			StartLockUp();
+		}
+		else if (HoldAge > Play[Foe].Length + 0.3f)
 		{
 			if (UAnimSequence* Idle = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01")))
 			{

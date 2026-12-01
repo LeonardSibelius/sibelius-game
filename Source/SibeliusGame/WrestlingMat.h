@@ -408,6 +408,8 @@ private:
 	bool bWrestleKeyBound = false;
 	bool bLabBout = false;          // -WrestleMe: the lab wrestles her itself, pushing in a pattern
 	bool bLabBoutDone = false;
+	bool bLabKeys = false;         // -WrestleKeys: the lab presses the real W key
+	bool bLabWDown = false;
 	int32 Foe = -1;                 // which wrestler he is wrestling
 	EHold Hold = EHold::Squared;
 	float HoldAge = 0.0f;
