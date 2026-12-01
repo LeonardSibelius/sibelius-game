@@ -1121,6 +1121,7 @@ void AWrestlingMat::TickMatch(float Dt)
 {
 	PhaseAge += Dt;
 	StepAge += Dt;
+	BindWrestleKey();   // [X]: he wrestles her himself (WrestleBout.cpp)
 	for (int32 Who = 0; Who < 3; ++Who)
 	{
 		if (MatchBody(Who))

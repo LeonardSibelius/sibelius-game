@@ -199,7 +199,7 @@ protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 private:
-	enum class EPhase : uint8 { Idle, Settle, Wrestle, Fall, Won, Show, Match };
+	enum class EPhase : uint8 { Idle, Settle, Wrestle, Fall, Won, Show, Match, PlayerBout };
 	/** What the pair is doing: see the top of the file. Over is after a fall, or the bell. */
 	enum class EBeat : uint8 { Tie, Shot, Ground, Ride, KickOut, Rise, Over };
 	/** What one wrestler's body is doing in that beat: her posture, and her line in the log. */
@@ -394,6 +394,44 @@ private:
 	float GroundLift[3] = { 0.0f, 0.0f, 0.0f };   // how far each body is raised so no part sinks into the mat
 	void TickGround(int32 Who, float Dt);   // where the referee waits between pins: across the mat from him
 	void TickAttention();                   // heads turn to each other; in the test of strength, hands meet
+
+	// HE WRESTLES HER HIMSELF, in first person (Walt, 2026-12-01: "the sensation of physically
+	// wrestling the agent"). [X] on a wrestler. All of it is in WrestleBout.cpp.
+	enum class EHold : uint8 { Squared, Closing, Struggle, Won, Lost };
+	void BindWrestleKey();
+	void OnWrestleKey();
+	void BeginPlayerBout(int32 Who);
+	void StartLockUp();
+	void TickPlayerBout(float Dt);
+	void EndPlayerBout();
+	bool bPlayerBout = false;
+	bool bWrestleKeyBound = false;
+	bool bLabBout = false;          // -WrestleMe: the lab wrestles her itself, pushing in a pattern
+	bool bLabBoutDone = false;
+	int32 Foe = -1;                 // which wrestler he is wrestling
+	EHold Hold = EHold::Squared;
+	float HoldAge = 0.0f;
+	float BoutClock = 0.0f;
+	float Balance = 0.0f;           // -1: she has driven him off; +1: he has broken her
+	float HisPush = 0.0f;           // his effort, smoothed, 0..1
+	float FoeForce = 0.0f;          // hers
+	float FoeSurge = 0.0f;
+	float FoeNextSurge = 2.0f;
+	float FoeStamina = 1.0f;
+	float Jolt = 0.0f;              // the view's kick when she surges
+	float BoutGap = 150.0f;         // feet to feet along the line
+	float NextRumble = 0.0f;
+	FVector BoutLine = FVector::ForwardVector;   // flat, from him to her
+	FVector BoutCentre = FVector::ZeroVector;    // where the lock-up happens, on the mat
+	FVector FoeFix = FVector::ZeroVector;        // her small step so her hands land on his
+	class UClass* SavedArmsClass = nullptr;      // what his first-person body had, to put back
+	uint8 SavedArmsMode = 0;
+	FVector SavedArmsAt = FVector::ZeroVector;
+	bool bSavedArmsVisible = false;
+	bool bSavedArmsHidden = true;
+	bool bSavedFirstPersonScale = true;
+	bool bSavedFirstPersonFov = true;
+	FString BoutPrompt;
 	TArray<FStep> Steps;
 	FStep Current;
 	FPlaying Play[3];

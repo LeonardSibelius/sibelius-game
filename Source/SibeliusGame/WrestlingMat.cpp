@@ -325,6 +325,11 @@ void AWrestlingMat::PaintMat()
 
 void AWrestlingMat::Interact_Implementation(AActor* Interactor)
 {
+	if (bPlayerBout)
+	{
+		EndPlayerBout();   // [E] in his own bout: he steps out
+		return;
+	}
 	if (bScriptedMatch)
 	{
 		// He picks the cast: [E] on a wrestler or the referee brings on the next agent in her place.
@@ -351,6 +356,10 @@ void AWrestlingMat::Interact_Implementation(AActor* Interactor)
 
 FText AWrestlingMat::GetInteractionPrompt_Implementation() const
 {
+	if (bPlayerBout)
+	{
+		return FText::FromString(BoutPrompt);
+	}
 	if (bScriptedMatch)
 	{
 		const int32 Who = Phase == EPhase::Match ? AimedAt() : -1;
@@ -358,8 +367,11 @@ FText AWrestlingMat::GetInteractionPrompt_Implementation() const
 		{
 			return FText::GetEmpty();
 		}
-		return FText::FromString(FString::Printf(TEXT("%s %s: bring on another [E]"),
-			Who == 2 ? TEXT("Referee") : TEXT("Wrestler"), Who == 2 ? *RefName : *W[Who].Name));
+		if (Who == 2)
+		{
+			return FText::FromString(FString::Printf(TEXT("Referee %s: bring on another [E]"), *RefName));
+		}
+		return FText::FromString(FString::Printf(TEXT("Wrestler %s: bring on another [E]      wrestle her yourself [X]"), *W[Who].Name));
 	}
 	if (bComingSoon)
 	{
@@ -1752,6 +1764,12 @@ void AWrestlingMat::Tick(float DeltaSeconds)
 	if (Phase == EPhase::Show)
 	{
 		TickShow(DeltaSeconds);
+		TickLabShots(DeltaSeconds);
+		return;
+	}
+	if (Phase == EPhase::PlayerBout)
+	{
+		TickPlayerBout(DeltaSeconds);
 		TickLabShots(DeltaSeconds);
 		return;
 	}

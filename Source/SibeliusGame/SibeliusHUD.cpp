@@ -453,7 +453,8 @@ void ASibeliusHUD::DrawInteractPrompt()
 	// up near the cabinet they read as two lines rather than one overlapping smear.
 	// The wrestling mat's "bring on another" is up the whole time he watches, over the wrestlers:
 	// it sits low, out of the way (Walt, 2026-11-15: "it is blocking the player view").
-	const bool bLow = InteractPromptText.Contains(TEXT("bring on another"));
+	// So does his own bout's ("... leave [E]"): she is right in front of him.
+	const bool bLow = InteractPromptText.Contains(TEXT("bring on another")) || InteractPromptText.Contains(TEXT("leave [E]"));
 	const float X = (Canvas->ClipX - W) * 0.5f;
 	const float Y = Canvas->ClipY * (bLow ? 0.88f : 0.60f);
 
