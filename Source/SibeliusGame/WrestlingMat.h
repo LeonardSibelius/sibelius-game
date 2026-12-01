@@ -420,6 +420,15 @@ private:
 	// held, it drags down into the pin; the one held can break free.
 	FString EmbraceLine;
 	int32 LockUpWins = 0;
+	// DIFFICULTY: 0 easy, 1 normal, 2 hard (keys 1-3 in the bout, kept in GameUserSettings). Tough()
+	// scales her: her push in the lock-up, her bucking under his pin, how hard she bears down on his.
+	int32 Difficulty = 1;
+	float Tough() const { return Difficulty == 0 ? 0.7f : Difficulty == 2 ? 1.3f : 1.0f; }
+	FString LevelChoice() const
+	{
+		return FString::Printf(TEXT("[1] %s  [2] %s  [3] %s"), Difficulty == 0 ? TEXT("EASY") : TEXT("easy"),
+			Difficulty == 1 ? TEXT("NORMAL") : TEXT("normal"), Difficulty == 2 ? TEXT("HARD") : TEXT("hard"));
+	}
 	void BreakFreeNow(bool bHeIsHeld);
 	TArray<FBoutStep> BoutSteps;
 	// STEP 3 (Walt, 2026-12-01 "Kick out yourself"): under her pin he pushes to fill this; full, he

@@ -38,6 +38,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "InputKeyEventArgs.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 
 namespace WrestleBoutDetail
 {
@@ -201,6 +202,14 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	BoutLook = BoutLine.Rotation();
 	Takedowns = 0;
 	LockUpWins = 0;
+	Difficulty = 1;
+	GConfig->GetInt(TEXT("SibeliusWrestle"), TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
+	int32 LabLevel = -1;
+	if (bLabBout && FParse::Value(FCommandLine::Get(), TEXT("WrestleLevel="), LabLevel))
+	{
+		Difficulty = LabLevel;   // -WrestleLevel=0|1|2
+	}
+	Difficulty = FMath::Clamp(Difficulty, 0, 2);
 	CountText.Reset();
 	if (UCameraComponent* Cam = Me->GetFirstPersonCameraComponent())
 	{
@@ -328,6 +337,20 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	}
 	HisPush = FMath::FInterpTo(HisPush, Effort, Dt, Effort > HisPush ? 8.0f : 3.0f);
 
+	// DIFFICULTY (Walt, 2026-12-01, step 3): 1 easy, 2 normal, 3 hard, as at the chess and Go tables;
+	// remembered between sessions.
+	for (int32 Level = 0; Level < 3; ++Level)
+	{
+		static const FKey LevelKeys[] = { EKeys::One, EKeys::Two, EKeys::Three };
+		if (PC->WasInputKeyJustPressed(LevelKeys[Level]) && Level != Difficulty)
+		{
+			Difficulty = Level;
+			GConfig->SetInt(TEXT("SibeliusWrestle"), TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: difficulty %d."), Difficulty);
+		}
+	}
+
 	// THE HOLD.
 	switch (Hold)
 	{
@@ -335,7 +358,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		BoutGap = FMath::FInterpTo(BoutGap, SquaredGap, Dt, 3.0f);
 		FoeFix = FMath::VInterpTo(FoeFix, FVector::ZeroVector, Dt, 3.0f);
 		Balance = FMath::FInterpTo(Balance, 0.0f, Dt, 1.5f);
-		BoutPrompt = FString::Printf(TEXT("%s squares up to you:   push (hold W or the left mouse button) to lock up      leave [E]"), *Name);
+		BoutPrompt = FString::Printf(TEXT("%s squares up to you:   push (hold W or the left mouse button) to lock up      %s      leave [E]"), *Name, *LevelChoice());
 		// Leaning in starts it (Walt, 2026-12-01: "W and left mouse button do nothing"); the very
 		// first lock-up of a bout starts by itself after a moment.
 		if (HoldAge > 0.4f && (Effort > 0.5f || (BoutClock < 4.0f && HoldAge > 1.5f)))
@@ -368,7 +391,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 		FoeSurge = FMath::FInterpConstantTo(FoeSurge, 0.0f, Dt, 0.8f);
 		FoeStamina = FMath::Max(0.5f, FoeStamina - Dt * 0.05f);
-		FoeForce = FoeStamina * (0.48f + 0.12f * FMath::Sin(BoutClock * 1.7f)) + FoeSurge;
+		FoeForce = (FoeStamina * (0.48f + 0.12f * FMath::Sin(BoutClock * 1.7f)) + FoeSurge) * Tough();
 		// Quick (Walt, 2026-12-01: "can the lock-up be won in less than ten seconds please?"): held
 		// steadily, about five seconds; not pushing, she wins in about three.
 		Balance = FMath::Clamp(Balance + (HisPush - FoeForce) * 0.9f * Dt, -1.0f, 1.0f);
@@ -433,12 +456,12 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			FoeNextSurge -= Dt;
 			if (FoeNextSurge <= 0.0f)
 			{
-				KickOut += 0.08f;
+				KickOut += 0.08f * Tough();
 				FoeNextSurge = Rng.FRandRange(0.8f, 1.4f);
 				Jolt = FMath::Max(Jolt, 0.8f);
 				Rumble(PC, 0.7f, 0.2f);
 			}
-			KickOut = FMath::Clamp(KickOut + (HerEscapeRate - HisPush * 0.35f) * Dt, 0.0f, 1.0f);
+			KickOut = FMath::Clamp(KickOut + (HerEscapeRate * Tough() - HisPush * 0.35f) * Dt, 0.0f, 1.0f);
 			if (KickOut >= 1.0f)
 			{
 				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: she %s (%s) after %.1f s, rate %.2f."), BoutNow.bEmbrace ? TEXT("slips his embrace") : TEXT("kicks out"),
@@ -466,12 +489,12 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			const bool bShoving = Effort > 0.5f;
 			if (bShoving && !bWasShoving)
 			{
-				KickOut += 0.06f;
+				KickOut += 0.06f / Tough();
 				Jolt = FMath::Max(Jolt, 0.6f);
 				Rumble(PC, 0.55f, 0.12f);
 			}
 			bWasShoving = bShoving;
-			KickOut = FMath::Clamp(KickOut + (HisPush * 0.30f - 0.15f) * Dt, 0.0f, 1.0f);
+			KickOut = FMath::Clamp(KickOut + (HisPush * 0.30f - 0.15f * Tough()) * Dt, 0.0f, 1.0f);
 			if (KickOut >= 1.0f)
 			{
 				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: he %s (%s) after %.1f s."), BoutNow.bEmbrace ? TEXT("breaks her embrace") : TEXT("kicks out"),
