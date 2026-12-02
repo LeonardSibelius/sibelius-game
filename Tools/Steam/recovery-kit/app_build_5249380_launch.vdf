@@ -17,7 +17,7 @@
 "appbuild"
 {
 	"appid"			"5249380"
-	"desc"			"v2.9.0, chat off - wrestle an agent yourself in first person: lock-up, push, throws, pins and the referee count; your own real arms"
+	"desc"			"v2.9.1, chat off - first-person wrestling step 3: kick out of her pins, she fights out of yours, the embrace, easy/normal/hard"
 
 	"buildoutput"	"SET-BY-SCRIPT"
 	"contentroot"	"SET-BY-SCRIPT"
