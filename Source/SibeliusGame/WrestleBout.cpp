@@ -24,6 +24,7 @@
 #include "SibeliusGame.h"            // LogSibeliusGame
 #include "SibeliusGameCharacter.h"
 #include "WrestleAnimInstance.h"
+#include "SibeliusHUD.h"
 
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
@@ -568,6 +569,20 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			HoldAge = 0.0f;
 		}
 		break;
+	}
+	// The prompt (her words in the embrace, the kick-out bar, the count) goes to the screen every
+	// tick, not only while his eyes rest on a wrestler: the interactor shows it only then, and in
+	// the embrace or a pin his view is turned away (Walt, 2026-12-01: "i don't see the ... dialog").
+	if (ASibeliusHUD* Hud = Cast<ASibeliusHUD>(PC->GetHUD()))
+	{
+		if (!BoutPrompt.IsEmpty())
+		{
+			Hud->ShowInteractPrompt(BoutPrompt);
+			if (bLog && BoutNow.bEmbrace && FMath::Fmod(BoutClock, 1.0f) < Dt)
+			{
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] on screen: %s"), *BoutPrompt);
+			}
+		}
 	}
 	const bool bLocked = Hold == EHold::Closing || Hold == EHold::Struggle;
 
