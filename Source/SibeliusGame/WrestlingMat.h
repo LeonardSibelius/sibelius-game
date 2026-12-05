@@ -106,6 +106,13 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class USkeletalMeshComponent> HisOutfit;
 
+	// The lab's close camera for the trailer (-WrestleCloseCam).
+	TWeakObjectPtr<class ACameraActor> LabCam;
+	FVector LabCamAt = FVector::ZeroVector;
+	FVector LabCamLook = FVector::ZeroVector;
+	float LabCamSide = 0.0f;
+	float LabCamDist = 260.0f;
+
 	// --- tuning -------------------------------------------------------------------------
 
 	UPROPERTY(EditAnywhere, Category = "Wrestling|Mat", meta = (ClampMin = "200"))

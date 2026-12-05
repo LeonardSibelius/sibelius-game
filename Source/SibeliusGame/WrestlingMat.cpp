@@ -1828,12 +1828,44 @@ void AWrestlingMat::TickLabShots(float Dt)
 		{
 			PC->GetHUD()->bShowHUD = false;   // the pictures are of the match, not the screen
 		}
+		if (PC)
+		{
+			LabCam = Cast<ACameraActor>(PC->GetViewTarget());
+		}
+	}
+	/* THE TRAILER'S CLOSE CAMERA (-WrestleCloseCam, Walt 2026-12-05: a video "featuring ... the
+	   strength test with the new finger placement"): in an agents' match the lab camera follows
+	   the pair from one side, close in while their hands are joined, further out for throws. */
+	static const bool bCloseCam = FParse::Param(FCommandLine::Get(), TEXT("WrestleCloseCam"));
+	USkeletalMeshComponent* PairA = MatchBody(0);
+	USkeletalMeshComponent* PairB = MatchBody(1);
+	if (bCloseCam && !bPlayerBout && LabCam.IsValid() && PairA && PairB)
+	{
+		const FVector HandsA = 0.5 * (PairA->GetBoneLocation(TEXT("hand_l")) + PairA->GetBoneLocation(TEXT("hand_r")));
+		const FVector HandsB = 0.5 * (PairB->GetBoneLocation(TEXT("hand_l")) + PairB->GetBoneLocation(TEXT("hand_r")));
+		const FVector Hips = 0.5 * (PairA->GetBoneLocation(TEXT("pelvis")) + PairB->GetBoneLocation(TEXT("pelvis")));
+		FVector Line = PairB->GetBoneLocation(TEXT("pelvis")) - PairA->GetBoneLocation(TEXT("pelvis"));
+		Line.Z = 0.0;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Line.GetSafeNormal());
+		if (LabCamSide == 0.0f)
+		{
+			LabCamSide = FVector::DotProduct(LabCam->GetActorLocation() - Hips, Side) >= 0.0 ? 1.0f : -1.0f;
+			LabCamAt = LabCam->GetActorLocation();
+			LabCamLook = Hips;
+		}
+		const bool bJoined = FVector::Dist(HandsA, HandsB) < 45.0;
+		const FVector Focus = bJoined ? FMath::Lerp(Hips + FVector(0.0, 0.0, 45.0), 0.5 * (HandsA + HandsB), 0.75) : Hips + FVector(0.0, 0.0, 30.0);
+		LabCamDist = FMath::FInterpTo(LabCamDist, bJoined ? 125.0f : 260.0f, Dt, 1.5f);
+		const FVector Want = Focus + Side * (LabCamSide * LabCamDist) + FVector(0.0, 0.0, bJoined ? 10.0 : 45.0);
+		LabCamAt = FMath::VInterpTo(LabCamAt, Want, Dt, 2.5f);
+		LabCamLook = FMath::VInterpTo(LabCamLook, Focus, Dt, 4.0f);
+		LabCam->SetActorLocationAndRotation(LabCamAt, (LabCamLook - LabCamAt).Rotation());
 	}
 	LabShotIn -= Dt;
 	if (LabShotIn <= 0.0f)
 	{
 		LabShotIn = LabShotEvery;
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wrestle_%03d.png"), LabShotIndex++), /*bShowUI=*/false, /*bAddFilenameSuffix=*/false);
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Wrestle_%05d.png"), LabShotIndex++), /*bShowUI=*/false, /*bAddFilenameSuffix=*/false);
 	}
 }
 
