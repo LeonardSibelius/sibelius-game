@@ -49,7 +49,6 @@ namespace WrestleBoutDetail
 	constexpr float SlideCm = 55.0f;        // how far the pair travels as one wins
 	constexpr float CloseFor = 0.8f;        // seconds for her to step in and take hold
 	constexpr double PalmGap = 2.2;         // wrist bone to the grip's middle, each: palm on palm
-	constexpr double InterleaveCm = 1.0;    // her hand sits this far along so her fingers fall between his
 	// His body for the bout: a real MetaHuman (the Refuser's), on the skeleton the pack plays on.
 	const TCHAR* const HisBodyPath = TEXT("/Game/MetaHumans/MH_Refuser/Body/SKM_MH_Refuser_BodyMesh.SKM_MH_Refuser_BodyMesh");
 
@@ -683,12 +682,37 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		Theirs->SetLook(Head, (bMoves && !BoutNow.bEmbrace) ? 0.0f : 1.0f);
 		// Hers meet his palm to palm, fingers up, a finger's width along so the fingers fall between.
 		const float Held = bLocked ? 1.0f : 0.0f;
-		Theirs->SetReach(1, Grip - Right * (17.0 - InterleaveCm) + BoutLine * PalmGap, Held);
-		Theirs->SetReach(0, Grip + Right * (17.0 + InterleaveCm) + BoutLine * PalmGap, Held);
+		// Interlaced: her knuckles brought to his and her fingers into his gaps, measured each frame
+		// from both hands and corrected a little at a time.
+		for (int32 HerSide = 0; HerSide < 2; ++HerSide)
+		{
+			const FVector Error = bLocked ? InterlaceShift(Me->GetFirstPersonMesh(), 1 - HerSide, Hers, HerSide) : -HerFit[HerSide];
+			HerFit[HerSide] = (HerFit[HerSide] + Error * FMath::Min(1.0f, Dt * 4.0f)).GetClampedToMaxSize(6.0);
+		}
+		Theirs->SetReach(1, Grip - Right * 17.0 + BoutLine * PalmGap + HerFit[1], Held);
+		Theirs->SetReach(0, Grip + Right * 17.0 + BoutLine * PalmGap + HerFit[0], Held);
 		Theirs->SetHandAim(1, Up, Right, Held);
 		Theirs->SetHandAim(0, Up, -Right, Held);
 		Theirs->SetGrip(0, Held);
 		Theirs->SetGrip(1, Held);
+		// Each hand's fingers stop on the back of the hand they hold: her right holds his left.
+		AimGripAt(Theirs, 1, Me->GetFirstPersonMesh(), 0, bLocked);
+		AimGripAt(Theirs, 0, Me->GetFirstPersonMesh(), 1, bLocked);
+		if (UWrestleAnimInstance* MineToo = PlayerOf(Me->GetFirstPersonMesh()))
+		{
+			AimGripAt(MineToo, 0, Hers, 1, bLocked);
+			AimGripAt(MineToo, 1, Hers, 0, bLocked);
+		}
+		if (bLog && bLocked && FMath::Fmod(BoutClock, 0.5f) < Dt)
+		{
+			FString W1, W2;
+			const float P1 = FingerPokeCm(Hers, 1, Me->GetFirstPersonMesh(), 0, &W1);
+			const float P2 = FingerPokeCm(Me->GetFirstPersonMesh(), 0, Hers, 1, &W2);
+			FVector QA, NA, QB, NB;
+			const bool bPalms = HandBack(Me->GetFirstPersonMesh(), 0, QA, NA) && HandBack(Hers, 1, QB, NB);
+			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] poke cm: her R in his L %.1f at %s | his L in her R %.1f at %s | backs %.1f cm apart, facing %.2f"),
+				P1, *W1, P2, *W2, bPalms ? FVector::Dist(QA, QB) : -1.0, bPalms ? FVector::DotProduct(NA, NB) : 0.0);
+		}
 		// She shifts her feet a little so her own arms are about the right length for the grip.
 		if (bLocked && Theirs->HasClipHands())
 		{

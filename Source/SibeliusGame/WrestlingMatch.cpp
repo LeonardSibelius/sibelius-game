@@ -262,6 +262,185 @@ void AWrestlingMat::PutBody(int32 Who, const FTransform& BodyWorld)
 }
 
 // Where the other half of a paired move puts its wrestler's body, given this half's body.
+namespace WrestlingMatchDetail
+{
+	constexpr double BackSkinCm = 1.2;     // knuckle bone line to the skin on the back of the hand
+	constexpr double HandThickCm = 3.2;    // back skin to palm skin
+	constexpr double FingerRadiusCm = 0.85;
+	const TCHAR* SideTag(int32 Side) { return Side == 1 ? TEXT("r") : TEXT("l"); }
+
+	/** A hand's frame from its bones: wrist H, middle knuckle M, along the fingers F, across to the
+	 *  index side K, and N out of the back of the hand. */
+	bool HandFrame(const USkeletalMeshComponent* Body, int32 Side, FVector& H, FVector& M, FVector& F, FVector& K, FVector& N)
+	{
+		if (!Body)
+		{
+			return false;
+		}
+		const TCHAR* S = SideTag(Side);
+		const FName HandName(*FString::Printf(TEXT("hand_%s"), S)), Mid(*FString::Printf(TEXT("middle_01_%s"), S));
+		const FName Idx(*FString::Printf(TEXT("index_01_%s"), S)), Pinky(*FString::Printf(TEXT("pinky_01_%s"), S));
+		if (Body->GetBoneIndex(HandName) == INDEX_NONE || Body->GetBoneIndex(Mid) == INDEX_NONE
+			|| Body->GetBoneIndex(Idx) == INDEX_NONE || Body->GetBoneIndex(Pinky) == INDEX_NONE)
+		{
+			return false;
+		}
+		H = Body->GetBoneLocation(HandName);
+		M = Body->GetBoneLocation(Mid);
+		F = (M - H).GetSafeNormal();
+		K = Body->GetBoneLocation(Idx) - Body->GetBoneLocation(Pinky);
+		K = (K - F * FVector::DotProduct(K, F)).GetSafeNormal();
+		if (F.IsNearlyZero() || K.IsNearlyZero())
+		{
+			return false;
+		}
+		const FVector Across = FVector::CrossProduct(F, K).GetSafeNormal();   // into a right palm, out of a left
+		N = Side == 1 ? -Across : Across;                                     // out of the back of the hand
+		return true;
+	}
+}
+
+bool AWrestlingMat::HandBack(const USkeletalMeshComponent* Body, int32 Side, FVector& Point, FVector& Normal)
+{
+	FVector H, M, F, K;
+	if (!WrestlingMatchDetail::HandFrame(Body, Side, H, M, F, K, Normal))
+	{
+		return false;
+	}
+	Point = M + Normal * WrestlingMatchDetail::BackSkinCm;   // the skin over the knuckles
+	return true;
+}
+
+void AWrestlingMat::AimGripAt(UWrestleAnimInstance* Gripper, int32 Side, const USkeletalMeshComponent* Held, int32 HeldSide, bool bOn)
+{
+	if (!Gripper)
+	{
+		return;
+	}
+	FGripHand Shape;
+	if (bOn)
+	{
+		ReadGripHand(Held, HeldSide, Shape);
+	}
+	Gripper->SetGripHand(Side, Shape);
+}
+
+namespace WrestlingMatchDetail
+{
+	/** A finger's joints and an estimated tip; false if the skeleton lacks it. */
+	bool FingerChain(const USkeletalMeshComponent* Body, int32 Side, const TCHAR* Name, FVector Out[4])
+	{
+		for (int32 Seg = 0; Seg < 3; ++Seg)
+		{
+			const FName Bone(*FString::Printf(TEXT("%s_%02d_%s"), Name, Seg + 1, SideTag(Side)));
+			if (Body->GetBoneIndex(Bone) == INDEX_NONE)
+			{
+				return false;
+			}
+			Out[Seg] = Body->GetBoneLocation(Bone);
+		}
+		Out[3] = Out[2] + (Out[2] - Out[1]) * 0.85;
+		return true;
+	}
+	const TCHAR* const FourFingers[4] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky") };
+}
+
+bool AWrestlingMat::ReadGripHand(const USkeletalMeshComponent* Body, int32 Side, FGripHand& Out)
+{
+	using namespace WrestlingMatchDetail;
+	Out = FGripHand();
+	if (!HandFrame(Body, Side, Out.Wrist, Out.Knuckle, Out.Along, Out.Across, Out.Back))
+	{
+		return false;
+	}
+	for (int32 G = 0; G < 4; ++G)
+	{
+		if (!FingerChain(Body, Side, FourFingers[G], Out.Finger[G]))
+		{
+			return false;
+		}
+	}
+	Out.bValid = true;
+	return true;
+}
+
+float AWrestlingMat::FingerPokeCm(const USkeletalMeshComponent* Fingers, int32 FingersSide, const USkeletalMeshComponent* Held, int32 HeldSide, FString* Where)
+{
+	// How deep one hand's fingers are inside another hand (its palm or its fingers), measured along
+	// each finger's bone line at its joints and between them. A finger in a gap is inside nothing.
+	using namespace WrestlingMatchDetail;
+	FGripHand Shape;
+	if (!Fingers || !ReadGripHand(Held, HeldSide, Shape))
+	{
+		return -1.0f;
+	}
+	static const TCHAR* PointNames[7] = { TEXT("knuckle"), TEXT("first bone"), TEXT("mid joint"), TEXT("second bone"), TEXT("end joint"), TEXT("last bone"), TEXT("tip") };
+	double Worst = 0.0;
+	for (int32 G = 0; G < 4; ++G)
+	{
+		FVector P[4];
+		if (!FingerChain(Fingers, FingersSide, FourFingers[G], P))
+		{
+			continue;
+		}
+		const FVector Points[7] = { P[0], (P[0] + P[1]) * 0.5, P[1], (P[1] + P[2]) * 0.5, P[2], (P[2] + P[3]) * 0.5, P[3] };
+		for (int32 Pt = 1; Pt < 7; ++Pt)
+		{
+			const double Depth = Shape.Inside(Points[Pt]);
+			if (Depth > Worst)
+			{
+				Worst = Depth;
+				if (Where)
+				{
+					*Where = FString::Printf(TEXT("%s %s"), FourFingers[G], PointNames[Pt]);
+				}
+			}
+		}
+	}
+	return static_cast<float>(Worst);
+}
+
+FVector AWrestlingMat::InterlaceShift(const USkeletalMeshComponent* Held, int32 HeldSide, const USkeletalMeshComponent* Gripper, int32 GripperSide)
+{
+	// Where the gripping hand should move so its knuckles line up with the held hand's and its four
+	// fingers sit in the held hand's gaps (or one outside the little or index finger).
+	using namespace WrestlingMatchDetail;
+	FVector H, M, F, K, N, GH, GM, GF, GK, GN;
+	if (!HandFrame(Held, HeldSide, H, M, F, K, N) || !HandFrame(Gripper, GripperSide, GH, GM, GF, GK, GN))
+	{
+		return FVector::ZeroVector;
+	}
+	TArray<double> Mine, Theirs;
+	for (int32 G = 0; G < 4; ++G)
+	{
+		FVector A[4], B[4];
+		if (FingerChain(Held, HeldSide, FourFingers[G], A) && FingerChain(Gripper, GripperSide, FourFingers[G], B))
+		{
+			Mine.Add(FVector::DotProduct(A[0] - M, K));
+			Theirs.Add(FVector::DotProduct(B[0] - M, K));
+		}
+	}
+	if (Mine.Num() != 4 || Theirs.Num() != 4)
+	{
+		return FVector::ZeroVector;
+	}
+	Mine.Sort();
+	Theirs.Sort();
+	const double Gap = (Mine[3] - Mine[0]) / 3.0;
+	const double Slots[5] = { Mine[0] - 0.5 * Gap, 0.5 * (Mine[0] + Mine[1]), 0.5 * (Mine[1] + Mine[2]), 0.5 * (Mine[2] + Mine[3]), Mine[3] + 0.5 * Gap };
+	double Shift[2] = { 0.0, 0.0 };
+	for (int32 Option = 0; Option < 2; ++Option)
+	{
+		for (int32 G = 0; G < 4; ++G)
+		{
+			Shift[Option] += (Slots[G + Option] - Theirs[G]) / 4.0;
+		}
+	}
+	const double Lateral = FMath::Abs(Shift[0]) < FMath::Abs(Shift[1]) ? Shift[0] : Shift[1];
+	const double AlongErr = FVector::DotProduct(M - GM, F);   // her knuckle row to his
+	return K * Lateral + F * AlongErr;
+}
+
 int32 AWrestlingMat::PairingRowOf(const TCHAR* Move)
 {
 	using namespace WrestlingMatchDetail;
@@ -1100,6 +1279,7 @@ void AWrestlingMat::TickAttention()
 				Mine->SetReach(Side, FVector::ZeroVector, 0.0f);
 				Mine->SetHandAim(Side, FVector::UpVector, FVector::RightVector, 0.0f);
 				Mine->SetGrip(Side, 0.0f);
+				Mine->SetGripHand(Side, FGripHand());
 			}
 			continue;
 		}
@@ -1114,7 +1294,13 @@ void AWrestlingMat::TickAttention()
 			const FVector& Partner = B[bSameSide ? Side : 1 - Side];
 			const double Weight = 1.0 - FMath::SmoothStep(GripNearCm, GripFarCm, FVector::Dist(Hand, Partner));
 			const FVector Target = 0.5 * (Hand + Partner) + (Hand - Partner).GetSafeNormal() * (0.5 * GripGapCm);
-			Mine->SetReach(Side, Target, static_cast<float>(Weight));
+			// Interlaced: the second wrestler's hands come to the first's knuckles and gaps.
+			if (Who == 1)
+			{
+				const FVector Error = Weight > 0.01 ? InterlaceShift(Body[0], bSameSide ? Side : 1 - Side, Body[1], Side) : -MatchFit[Side];
+				MatchFit[Side] = (MatchFit[Side] + Error * 0.25).GetClampedToMaxSize(6.0);
+			}
+			Mine->SetReach(Side, Target + (Who == 1 ? MatchFit[Side] : FVector::ZeroVector), static_cast<float>(Weight));
 			// Interlocked: fingers up, palm to the partner's palm, fingers curled over the other hand.
 			FVector ToPartner = Partner - Hand;
 			ToPartner.Z = 0.0;
@@ -1122,6 +1308,7 @@ void AWrestlingMat::TickAttention()
 			const FVector IndexSide = Side == 1 ? FVector::CrossProduct(ToPartner, FVector::UpVector) : FVector::CrossProduct(FVector::UpVector, ToPartner);
 			Mine->SetHandAim(Side, FVector::UpVector, IndexSide, ToPartner.IsNearlyZero() ? 0.0f : static_cast<float>(Weight));
 			Mine->SetGrip(Side, static_cast<float>(Weight));
+			AimGripAt(Mine, Side, Body[1 - Who], bSameSide ? Side : 1 - Side, Weight > 0.01);
 		}
 
 		// The lab's proof (-WrestleLog): wrist to wrist as the clip has it, and as drawn.

@@ -457,6 +457,20 @@ private:
 	FTransform HisFeet() const;
 	void PlayHim(class UAnimSequence* Anim, bool bLoop);
 	static int32 PairingRowOf(const TCHAR* Move);
+	// THE BACK OF A HAND (Walt, 2026-12-05: "the fingers poke through the opponent's hands"): a point
+	// on its skin over the knuckles and the outward normal, from the bones as last drawn.
+	static bool HandBack(const class USkeletalMeshComponent* Body, int32 Side, FVector& Point, FVector& Normal);
+	// How deep (cm) any finger joint or fingertip of one hand sits inside another hand; 0 = none.
+	static float FingerPokeCm(const class USkeletalMeshComponent* Fingers, int32 FingersSide, const class USkeletalMeshComponent* Held, int32 HeldSide, FString* Where = nullptr);
+	// Where a gripping hand should move (world) so its knuckles meet the held hand's and its fingers
+	// fall in the held hand's gaps.
+	static FVector InterlaceShift(const class USkeletalMeshComponent* Held, int32 HeldSide, const class USkeletalMeshComponent* Gripper, int32 GripperSide);
+	FVector HerFit[2] = { FVector::ZeroVector, FVector::ZeroVector };   // first person: her hands' interlace correction
+	FVector MatchFit[2] = { FVector::ZeroVector, FVector::ZeroVector }; // the match: the second wrestler's
+	// A hand as a grip shape (palm block and finger capsules) from its bones as last drawn.
+	static bool ReadGripHand(const class USkeletalMeshComponent* Body, int32 Side, struct FGripHand& Out);
+	// Tell a gripping hand which hand it holds.
+	static void AimGripAt(class UWrestleAnimInstance* Gripper, int32 Side, const class USkeletalMeshComponent* Held, int32 HeldSide, bool bOn);
 	void BindWrestleKey();
 	void OnWrestleKey();
 	void BeginPlayerBout(int32 Who);

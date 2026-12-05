@@ -44,6 +44,7 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override
 	{
 		FAnimSingleNodeInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
+		DeltaT = DeltaSeconds;
 		UWrestleAnimInstance* Owner = CastChecked<UWrestleAnimInstance>(InAnimInstance);
 
 		if (bMeasured)
@@ -64,6 +65,7 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 			AimIndexSide[Side] = Owner->AimIndexSide[Side];
 			AimWeight[Side] = FMath::FInterpConstantTo(AimWeight[Side], Owner->AimWant[Side], DeltaSeconds, 5.0f);
 			GripWeight[Side] = FMath::FInterpConstantTo(GripWeight[Side], Owner->GripWant[Side], DeltaSeconds, 5.0f);
+			GripHand[Side] = Owner->GripHand[Side];
 		}
 	}
 
@@ -113,7 +115,8 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 		{
 			if (GripWeight[Side] > 0.01f)
 			{
-				Grip(Pose, Side, GripWeight[Side]);
+				const FGripHand Local = GripHand[Side].InSpace(ToWorld);
+				Grip(Pose, Side, GripWeight[Side], GripHand[Side].bValid ? &Local : nullptr);
 			}
 		}
 		if (LookWeight > 0.01f)
@@ -269,7 +272,7 @@ private:
 	   finger fans a little and curls into the palm, joint by joint, over the back of the hand it
 	   holds. Which side the palm is on follows from the hand: with the fingers' line F and the
 	   knuckle line K (little finger to index), F x K points into a right palm and out of a left. */
-	void Grip(FCompactPose& Pose, int32 Side, float Weight)
+	void Grip(FCompactPose& Pose, int32 Side, float Weight, const FGripHand* Held)
 	{
 		using namespace WrestleAnimNS;
 		if (!Hand[Side].IsValid() || !MiddleRoot[Side].IsValid() || !IndexRoot[Side].IsValid() || !PinkyRoot[Side].IsValid())
@@ -299,25 +302,65 @@ private:
 		const FVector Across = FVector::CrossProduct(Fing, Knuck).GetSafeNormal();
 		const FVector Palm = Side == 1 ? Across : -Across;
 		const FVector CurlAxis = FVector::CrossProduct(Fing, Palm).GetSafeNormal();   // + turns a finger into the palm
-		static const float SpreadDeg[4] = { 7.0f, 2.0f, -3.0f, -8.0f };   // index, middle, ring, little: + toward the index side
-		static const float CurlDeg[3] = { 50.0f, 60.0f, 35.0f };          // knuckle, middle joint, tip
+		// Spread wide enough for the other hand's fingers to fit between.
+		static const float SpreadDeg[4] = { 11.0f, 4.0f, -4.0f, -11.0f };   // index, middle, ring, little: + toward the index side
+		const float Ease = FMath::Min(1.0f, DeltaT * 10.0f);
 		for (int32 F = 0; F < 4; ++F)
 		{
+			const FCompactPoseBoneIndex B0(FingerAt[Side][F][0]), B1(FingerAt[Side][F][1]), B2(FingerAt[Side][F][2]);
+			if (!B0.IsValid() || !B1.IsValid() || !B2.IsValid())
+			{
+				continue;
+			}
+			FTransform C0 = ComponentSpace(Pose, B0);
+			C0.SetRotation((FQuat(Across, FMath::DegreesToRadians(SpreadDeg[F] * Weight)) * C0.GetRotation()).GetNormalized());
+			SetComponentSpace(Pose, B0, C0);
+
+			/* THE FIT. With no hand to hold, the fixed curl. Holding one: try knuckle bends 0-90 and
+			   middle-joint bends 0-90 (the end joint follows at 0.6), and keep the one that wraps
+			   furthest without any part of the finger inside the held hand's palm or fingers. All
+			   three joints turn about the same axis, so where the finger lands is exact. */
+			double Want0 = 75.0, Want1 = 60.0;
+			if (Held)
+			{
+				const FVector J0 = ComponentSpace(Pose, B0).GetLocation();
+				const FVector X1 = ComponentSpace(Pose, B1).GetLocation();
+				const FVector X2 = ComponentSpace(Pose, B2).GetLocation();
+				const FVector Tip = X2 + (X2 - X1) * 0.85;
+				double BestCost = 1.0e9;
+				for (double A0 = 0.0; A0 <= 90.0; A0 += 10.0)
+				{
+					const FQuat Q0(CurlAxis, FMath::DegreesToRadians(A0));
+					const FVector P1 = J0 + Q0.RotateVector(X1 - J0);
+					for (double A1 = 0.0; A1 <= 90.0; A1 += 15.0)
+					{
+						const FVector P2 = P1 + FQuat(CurlAxis, FMath::DegreesToRadians(A0 + A1)).RotateVector(X2 - X1);
+						const FVector P3 = P2 + FQuat(CurlAxis, FMath::DegreesToRadians(A0 + 1.6 * A1)).RotateVector(Tip - X2);
+						const FVector Points[6] = { (J0 + P1) * 0.5, P1, (P1 + P2) * 0.5, P2, (P2 + P3) * 0.5, P3 };
+						double Pen = 0.0;
+						for (const FVector& P : Points)
+						{
+							Pen += FMath::Max(0.0, Held->Inside(P));
+						}
+						const double Cost = Pen * 100.0 - (A0 + A1) * 0.05;
+						if (Cost < BestCost)
+						{
+							BestCost = Cost;
+							Want0 = A0;
+							Want1 = A1;
+						}
+					}
+				}
+			}
+			Bend[Side][F][0] = FMath::Lerp(Bend[Side][F][0], static_cast<float>(Want0), Ease);   // eased: no flicker between frames
+			Bend[Side][F][1] = FMath::Lerp(Bend[Side][F][1], static_cast<float>(Want1), Ease);
+			const float Turns[3] = { Bend[Side][F][0], Bend[Side][F][1], 0.6f * Bend[Side][F][1] };
+			const FCompactPoseBoneIndex Chain[3] = { B0, B1, B2 };
 			for (int32 S = 0; S < 3; ++S)
 			{
-				const FCompactPoseBoneIndex B(FingerAt[Side][F][S]);
-				if (!B.IsValid())
-				{
-					continue;
-				}
-				FTransform CS = ComponentSpace(Pose, B);
-				FQuat Turn(CurlAxis, FMath::DegreesToRadians(CurlDeg[S] * Weight));
-				if (S == 0)
-				{
-					Turn = Turn * FQuat(Across, FMath::DegreesToRadians(SpreadDeg[F] * Weight));
-				}
-				CS.SetRotation((Turn * CS.GetRotation()).GetNormalized());
-				SetComponentSpace(Pose, B, CS);
+				FTransform CS = ComponentSpace(Pose, Chain[S]);
+				CS.SetRotation((FQuat(CurlAxis, FMath::DegreesToRadians(Turns[S] * Weight)) * CS.GetRotation()).GetNormalized());
+				SetComponentSpace(Pose, Chain[S], CS);
 			}
 		}
 		// The thumb: a light curl in, along the edge of the other's hand.
@@ -333,6 +376,9 @@ private:
 		}
 	}
 
+	FGripHand GripHand[2];
+	float Bend[2][4][2] = {};
+	float DeltaT = 0.016f;
 	int32 FingerAt[2][5][3] = {};   // compact pose indices, INDEX_NONE where the skeleton lacks the bone
 	float GripWeight[2] = { 0.0f, 0.0f };
 
