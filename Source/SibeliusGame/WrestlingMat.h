@@ -101,6 +101,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Wrestling")
 	TObjectPtr<class UTextRenderComponent> Sign;
 
+	/** His shirt and shorts in his own bout: the Refuser's body has the skin under its outfit cut
+	 *  away, so without them his arms ended at the sleeves and floated (Walt, 2026-12-05). */
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMeshComponent> HisOutfit;
+
 	// --- tuning -------------------------------------------------------------------------
 
 	UPROPERTY(EditAnywhere, Category = "Wrestling|Mat", meta = (ClampMin = "200"))
@@ -506,6 +511,12 @@ private:
 	bool bSavedArmsHidden = true;
 	bool bSavedFirstPersonScale = true;
 	bool bSavedFirstPersonFov = true;
+	FVector SavedCamAt = FVector::ZeroVector;      // the camera's place on his head, outside a bout
+	bool bSavedBlurOverride = false;
+	float SavedNearClip = 10.0f;
+	FVector HisFaceAxis = FVector(0.0, 1.0, 0.0);   // which way his face points, in his head bone's axes
+	bool bSelfHidden = false;                       // his body hidden from his own eyes (held in her embrace)
+	float SavedBlur = 0.5f;
 	FString BoutPrompt;
 	TArray<FStep> Steps;
 	FStep Current;

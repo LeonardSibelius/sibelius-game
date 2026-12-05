@@ -278,6 +278,7 @@ foreach ($rel in "Wrestling_Paired\Wrestling_Paired_TestOfStrength_Loop_Att","Wr
 }
 # 2.9.0: his body in his own bout, and the clips of the takedown.
 $checks["his wrestling body"] = "$cooked\MetaHumans\MH_Refuser\Body\SKM_MH_Refuser_BodyMesh.uasset"
+$checks["his wrestling outfit"] = "$cooked\MetaHumans\MH_Refuser\Clothing\MH_Refuser_Outfits.uasset"
 foreach ($rel in "Wrestling_Paired\Wrestling_Paired_TestOfStrength_Loop_Vic","Wrestling_Paired\Wrestling_Paired_HipThrow_Att",
                  "Wrestling_Pin\Wrestling_Pin_Failure_Victim","Wrestling_Pin\Wrestling_Pin_Referee_Tap02","Wrestling_Pin\Wrestling_Pin_End_Attacker",
                  # 2.9.1: the embrace (back control)

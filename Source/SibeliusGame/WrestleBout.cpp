@@ -48,9 +48,13 @@ namespace WrestleBoutDetail
 	constexpr float LockGap = 105.0f;       // feet to feet, locked up (her step corrects the rest)
 	constexpr float SlideCm = 55.0f;        // how far the pair travels as one wins
 	constexpr float CloseFor = 0.8f;        // seconds for her to step in and take hold
+	constexpr double EyesAheadCm = 10.0;    // his eyes from the head bone (the top of the neck): forward
+	constexpr double EyesUpCm = 6.0;        // and up
 	constexpr double PalmGap = 2.2;         // wrist bone to the grip's middle, each: palm on palm
 	// His body for the bout: a real MetaHuman (the Refuser's), on the skeleton the pack plays on.
 	const TCHAR* const HisBodyPath = TEXT("/Game/MetaHumans/MH_Refuser/Body/SKM_MH_Refuser_BodyMesh.SKM_MH_Refuser_BodyMesh");
+	// And what he wears with it: the body has no skin under the shirt and shorts.
+	const TCHAR* const HisOutfitPath = TEXT("/Game/MetaHumans/MH_Refuser/Clothing/MH_Refuser_Outfits.MH_Refuser_Outfits");
 
 	FTransform RootAt(const UAnimSequence* Anim, double Time)
 	{
@@ -192,6 +196,24 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 		bSavedArmsHidden = Arms->bHiddenInGame;
 		Arms->SetVisibility(true, true);
 		Arms->SetHiddenInGame(false, true);
+		// Dressed: the outfit follows his body's pose bone for bone.
+		USkeletalMesh* Outfit = bRealBody ? LoadObject<USkeletalMesh>(nullptr, HisOutfitPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+		if (Outfit)
+		{
+			if (!HisOutfit || HisOutfit->GetOwner() != Me)
+			{
+				HisOutfit = NewObject<USkeletalMeshComponent>(Me, TEXT("WrestleOutfit"));
+				HisOutfit->FirstPersonPrimitiveType = Arms->FirstPersonPrimitiveType;
+				HisOutfit->SetOnlyOwnerSee(Arms->bOnlyOwnerSee);
+				HisOutfit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				HisOutfit->SetupAttachment(Arms);
+				HisOutfit->RegisterComponent();
+			}
+			HisOutfit->SetSkeletalMeshAsset(Outfit);
+			HisOutfit->SetLeaderPoseComponent(Arms);
+			HisOutfit->SetVisibility(true);
+			HisOutfit->SetHiddenInGame(false);
+		}
 		HimInActor = Arms->GetComponentTransform().GetRelativeTransform(Me->GetActorTransform());
 	}
 	// His body is placed by the bout, not by walking: no collision, no movement, and his body's
@@ -204,6 +226,7 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	BoutLook = BoutLine.Rotation();
 	Takedowns = 0;
 	LockUpWins = 0;
+	bSelfHidden = false;
 	Difficulty = 1;
 	GConfig->GetInt(TEXT("SibeliusWrestle"), TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
 	int32 LabLevel = -1;
@@ -219,6 +242,36 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 		bSavedFirstPersonFov = Cam->bEnableFirstPersonFieldOfView;
 		Cam->bEnableFirstPersonScale = false;
 		Cam->bEnableFirstPersonFieldOfView = false;
+		// HIS EYES WHERE EYES ARE (Walt, 2026-12-05: "right after the player throws the agent ... the
+		// player's arms go out into the arena and float there unattached"). The camera sat at the
+		// head bone, inside his neck: looking down after a throw it saw the inside of his own
+		// shoulders and his arms with nothing joining them. In a bout it moves to his eyes, in front
+		// of the neck, so looking down shows his chest and shoulders from outside.
+		SavedCamAt = Cam->GetRelativeLocation();
+		USkeletalMeshComponent* Body = Me->GetFirstPersonMesh();
+		const USkeletalMesh* Asset = Body ? Body->GetSkeletalMeshAsset() : nullptr;
+		if (bRealBody && Asset && Cam->GetAttachSocketName() == FName(TEXT("head")))
+		{
+			const FReferenceSkeleton& Ref = Asset->GetRefSkeleton();
+			FTransform HeadRef = FTransform::Identity;
+			for (int32 Bone = Ref.FindBoneIndex(TEXT("head")); Bone != INDEX_NONE; Bone = Ref.GetParentIndex(Bone))
+			{
+				HeadRef = HeadRef * Ref.GetRefBonePose()[Bone];
+			}
+			// In the mesh's own space the face looks along +Y and up is +Z.
+			Cam->SetRelativeLocation(HeadRef.InverseTransformPosition(HeadRef.GetLocation() + FVector(0.0, EyesAheadCm, EyesUpCm)));
+			HisFaceAxis = HeadRef.GetRotation().Inverse().RotateVector(FVector(0.0, 1.0, 0.0)).GetSafeNormal();   // the face, in the head bone's axes
+		}
+		// The near clip: nothing nearer the eye than this is drawn, and in a throw his own arms and
+		// shoulders pass a few centimetres from his eyes, so at the default 10 cm they were sliced
+		// open. In a bout it comes in to 2 cm.
+		SavedNearClip = GNearClippingPlane;
+		GNearClippingPlane = 2.0f;
+		// And far less motion blur: a fast throw smeared his arm into a loose streak.
+		bSavedBlurOverride = Cam->PostProcessSettings.bOverride_MotionBlurAmount;
+		SavedBlur = Cam->PostProcessSettings.MotionBlurAmount;
+		Cam->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Cam->PostProcessSettings.MotionBlurAmount = 0.15f;
 	}
 	if (bLabBout)
 	{
@@ -415,7 +468,8 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			Jolt = bHeWins ? 0.5f : 2.0f;
 			Rumble(PC, 1.0f, bHeWins ? 0.3f : 0.6f);
 			// Every other lock-up (the first one too) ends in the embrace rather than the throw.
-			const bool bEmbrace = (LockUpWins++ % 2) == 0;
+			static const bool bLabThrows = FParse::Param(FCommandLine::Get(), TEXT("WrestleThrow"));   // lab: always the throw
+			const bool bEmbrace = !(bLabBout && bLabThrows) && (LockUpWins++ % 2) == 0;
 			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: %s the lock-up after %.1f s; the %s."), bHeWins ? TEXT("he wins") : TEXT("she wins"), BoutClock,
 				bEmbrace ? TEXT("embrace") : TEXT("takedown"));
 			PlanTakedown(bHeWins, bEmbrace);
@@ -611,8 +665,19 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	Look.Roll = bLocked ? FMath::Sin(BoutClock * 5.3f) * (0.5f + 2.0f * Strain) : 0.0f;
 	if (bMoves)
 	{
-		// In a throw or a pin his eyes stay on her, eased, level: dramatic, not dizzying.
-		FRotator OnHer = (Hers->GetBoneLocation(TEXT("head")) - Cam->GetComponentLocation()).Rotation();
+		// In a throw or a pin his eyes go mostly where his head faces, leaning toward her, eased and
+		// level: dramatic, not dizzying. Straight at her, the view swung down through his own chest
+		// whenever his body was between them (Walt, 2026-12-05, after a throw).
+		const FVector ToHer = (Hers->GetBoneLocation(TEXT("head")) - Cam->GetComponentLocation()).GetSafeNormal();
+		FVector Face = FVector::ZeroVector;
+		if (USkeletalMeshComponent* Body = Me->GetFirstPersonMesh())
+		{
+			if (bRealBody && Body->GetBoneIndex(TEXT("head")) != INDEX_NONE)
+			{
+				Face = Body->GetBoneQuaternion(TEXT("head")).RotateVector(HisFaceAxis).GetSafeNormal();
+			}
+		}
+		FRotator OnHer = (Face.IsNearlyZero() ? ToHer : (Face * 0.65 + ToHer * 0.35).GetSafeNormal()).Rotation();
 		OnHer.Roll = 0.0f;
 		Look = FMath::RInterpTo(BoutLook, OnHer, Dt, 4.0f);
 		Look.Pitch = FMath::Clamp(static_cast<float>(Look.Pitch), -70.0f, 60.0f);
@@ -647,6 +712,21 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 	}
 	BoutLook = Look;
+	// Held in her embrace his view turns back to her face, and from his eyes his own shirt collar
+	// filled it: there, his own body is hidden from him (only from him) until she lets go.
+	const bool bHideSelf = bMoves && BoutNow.bEmbrace && !BoutNow.bHeAttacks;
+	if (bHideSelf != bSelfHidden)
+	{
+		bSelfHidden = bHideSelf;
+		if (USkeletalMeshComponent* Body = Me->GetFirstPersonMesh())
+		{
+			Body->SetVisibility(!bHideSelf);
+		}
+		if (HisOutfit)
+		{
+			HisOutfit->SetVisibility(!bHideSelf);
+		}
+	}
 	if (bMoves && (BoutNow.bKickable || BoutNow.bHolding))
 	{
 		// In a pin each shove (or her bucking under him) jolts his view.
@@ -781,6 +861,15 @@ void AWrestlingMat::EndPlayerBout()
 		{
 			Cam->bEnableFirstPersonScale = bSavedFirstPersonScale;
 			Cam->bEnableFirstPersonFieldOfView = bSavedFirstPersonFov;
+			Cam->SetRelativeLocation(SavedCamAt);
+			GNearClippingPlane = SavedNearClip;
+			if (HisOutfit)
+			{
+				HisOutfit->SetVisibility(false);
+				HisOutfit->SetHiddenInGame(true);
+			}
+			Cam->PostProcessSettings.bOverride_MotionBlurAmount = bSavedBlurOverride;
+			Cam->PostProcessSettings.MotionBlurAmount = SavedBlur;
 		}
 	}
 	if (PC)
@@ -814,6 +903,10 @@ void AWrestlingMat::PlayHim(UAnimSequence* Anim, bool bLoop)
 	HisClip = Anim;
 	Arms->SetAnimation(Anim);   // his body's player is the wrestling player: the single-node calls reach it
 	Arms->Play(bLoop);
+	// Take the new pose now, not next frame: he has just been moved to where this clip starts, and
+	// for a frame the old pose there put his eyes (the camera) somewhere else entirely.
+	Arms->TickAnimation(0.0f, false);
+	Arms->RefreshBoneTransforms();
 }
 
 FTransform AWrestlingMat::HisFeet() const
