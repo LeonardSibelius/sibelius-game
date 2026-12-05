@@ -123,7 +123,7 @@ namespace WrestlingMatchDetail
 	// to compare in the lab.
 	TAutoConsoleVariable<bool> CVarLookAt(TEXT("sib.Wrestle.LookAt"), true, TEXT("Wrestlers turn their heads to each other; the referee watches the pair."));
 	TAutoConsoleVariable<bool> CVarGrip(TEXT("sib.Wrestle.Grip"), true, TEXT("In the test of strength each hand reaches the other wrestler's hand."));
-	constexpr double GripGapCm = 12.0;     // wrist to wrist when two hands press together, palm to palm
+	constexpr double GripGapCm = 4.5;      // wrist to wrist when two hands press together, palm to palm (12 left the palms apart)
 	constexpr double GripNearCm = 25.0;    // the clip's hands this close: the reach is full
 	constexpr double GripFarCm = 45.0;     // this far apart: no reach (still coming in, or letting go)
 
@@ -1095,8 +1095,12 @@ void AWrestlingMat::TickAttention()
 		}
 		if (!bTos || !Theirs || !CVarGrip.GetValueOnGameThread() || !Mine->HasClipHands() || !Theirs->HasClipHands())
 		{
-			Mine->SetReach(0, FVector::ZeroVector, 0.0f);
-			Mine->SetReach(1, FVector::ZeroVector, 0.0f);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				Mine->SetReach(Side, FVector::ZeroVector, 0.0f);
+				Mine->SetHandAim(Side, FVector::UpVector, FVector::RightVector, 0.0f);
+				Mine->SetGrip(Side, 0.0f);
+			}
 			continue;
 		}
 		const FVector A[2] = { Mine->GetClipHand(0), Mine->GetClipHand(1) };
@@ -1111,6 +1115,13 @@ void AWrestlingMat::TickAttention()
 			const double Weight = 1.0 - FMath::SmoothStep(GripNearCm, GripFarCm, FVector::Dist(Hand, Partner));
 			const FVector Target = 0.5 * (Hand + Partner) + (Hand - Partner).GetSafeNormal() * (0.5 * GripGapCm);
 			Mine->SetReach(Side, Target, static_cast<float>(Weight));
+			// Interlocked: fingers up, palm to the partner's palm, fingers curled over the other hand.
+			FVector ToPartner = Partner - Hand;
+			ToPartner.Z = 0.0;
+			ToPartner = ToPartner.GetSafeNormal();
+			const FVector IndexSide = Side == 1 ? FVector::CrossProduct(ToPartner, FVector::UpVector) : FVector::CrossProduct(FVector::UpVector, ToPartner);
+			Mine->SetHandAim(Side, FVector::UpVector, IndexSide, ToPartner.IsNearlyZero() ? 0.0f : static_cast<float>(Weight));
+			Mine->SetGrip(Side, static_cast<float>(Weight));
 		}
 
 		// The lab's proof (-WrestleLog): wrist to wrist as the clip has it, and as drawn.

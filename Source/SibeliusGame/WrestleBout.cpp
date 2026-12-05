@@ -48,6 +48,8 @@ namespace WrestleBoutDetail
 	constexpr float LockGap = 105.0f;       // feet to feet, locked up (her step corrects the rest)
 	constexpr float SlideCm = 55.0f;        // how far the pair travels as one wins
 	constexpr float CloseFor = 0.8f;        // seconds for her to step in and take hold
+	constexpr double PalmGap = 2.2;         // wrist bone to the grip's middle, each: palm on palm
+	constexpr double InterleaveCm = 1.0;    // her hand sits this far along so her fingers fall between his
 	// His body for the bout: a real MetaHuman (the Refuser's), on the skeleton the pack plays on.
 	const TCHAR* const HisBodyPath = TEXT("/Game/MetaHumans/MH_Refuser/Body/SKM_MH_Refuser_BodyMesh.SKM_MH_Refuser_BodyMesh");
 
@@ -665,8 +667,11 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		// With his real body the clip carries his arms except in the grip itself; the stand-in
 		// arms (no clip) always reach, to the grip or up to guard.
 		const float Hands = bMoves ? 0.0f : (bLocked || !bRealBody) ? 1.0f : 0.0f;
-		Mine->SetReach(0, Grip - Right * 17.0 - BoutLine * 6.0, Hands);
-		Mine->SetReach(1, Grip + Right * 17.0 - BoutLine * 6.0, Hands);
+		// Wrist to wrist PalmGap apart: palm on palm (was 12 cm, Walt: "the fingers are not interlocked").
+		Mine->SetReach(0, Grip - Right * 17.0 - BoutLine * PalmGap, Hands);
+		Mine->SetReach(1, Grip + Right * 17.0 - BoutLine * PalmGap, Hands);
+		Mine->SetGrip(0, bLocked ? Hands : 0.0f);
+		Mine->SetGrip(1, bLocked ? Hands : 0.0f);
 		// Fingers up, palms to her, index fingers toward the middle (Walt: "should be pointed up").
 		Mine->SetHandAim(0, Up, Right, Hands);
 		Mine->SetHandAim(1, Up, -Right, Hands);
@@ -676,12 +681,18 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	{
 		// In the embrace she looks at him too: back over her shoulder, or into his face from behind.
 		Theirs->SetLook(Head, (bMoves && !BoutNow.bEmbrace) ? 0.0f : 1.0f);
-		Theirs->SetReach(1, Grip - Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
-		Theirs->SetReach(0, Grip + Right * 17.0 + BoutLine * 6.0, bLocked ? 1.0f : 0.0f);
+		// Hers meet his palm to palm, fingers up, a finger's width along so the fingers fall between.
+		const float Held = bLocked ? 1.0f : 0.0f;
+		Theirs->SetReach(1, Grip - Right * (17.0 - InterleaveCm) + BoutLine * PalmGap, Held);
+		Theirs->SetReach(0, Grip + Right * (17.0 + InterleaveCm) + BoutLine * PalmGap, Held);
+		Theirs->SetHandAim(1, Up, Right, Held);
+		Theirs->SetHandAim(0, Up, -Right, Held);
+		Theirs->SetGrip(0, Held);
+		Theirs->SetGrip(1, Held);
 		// She shifts her feet a little so her own arms are about the right length for the grip.
 		if (bLocked && Theirs->HasClipHands())
 		{
-			FVector Miss = (Grip + BoutLine * 6.0) - 0.5 * (Theirs->GetClipHand(0) + Theirs->GetClipHand(1));
+			FVector Miss = (Grip + BoutLine * PalmGap) - 0.5 * (Theirs->GetClipHand(0) + Theirs->GetClipHand(1));
 			Miss.Z = 0.0;
 			FoeFix = (FoeFix + Miss * FMath::Min(1.0f, Dt * 1.5f)).GetClampedToMaxSize(60.0);
 		}

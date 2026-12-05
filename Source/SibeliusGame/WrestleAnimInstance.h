@@ -60,6 +60,17 @@ public:
 		}
 	}
 
+	/** Side 0 = hand_l, 1 = hand_r: the interlocked grip (Walt, 2026-12-05: "the fingers are not
+	 *  interlocked ... two sets of clawed fingers that flail"). The clip's fingers give way to a
+	 *  still hand, fingers a little spread and curled over the back of the other's hand. */
+	void SetGrip(int32 Side, float Weight)
+	{
+		if (Side == 0 || Side == 1)
+		{
+			GripWant[Side] = FMath::Clamp(Weight, 0.0f, 1.0f);
+		}
+	}
+
 	/** Where the clip itself had this hand, in the world, a frame or two ago (before any reach). */
 	FVector GetClipHand(int32 Side) const { return ClipHand[Side == 1 ? 1 : 0]; }
 
@@ -79,6 +90,7 @@ private:
 	FVector AimFingers[2] = { FVector::UpVector, FVector::UpVector };
 	FVector AimIndexSide[2] = { FVector::RightVector, FVector::RightVector };
 	float AimWant[2] = { 0.0f, 0.0f };
+	float GripWant[2] = { 0.0f, 0.0f };
 
 	friend struct FWrestleProxy;
 };

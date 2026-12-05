@@ -63,6 +63,7 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 			AimFingers[Side] = Owner->AimFingers[Side];
 			AimIndexSide[Side] = Owner->AimIndexSide[Side];
 			AimWeight[Side] = FMath::FInterpConstantTo(AimWeight[Side], Owner->AimWant[Side], DeltaSeconds, 5.0f);
+			GripWeight[Side] = FMath::FInterpConstantTo(GripWeight[Side], Owner->GripWant[Side], DeltaSeconds, 5.0f);
 		}
 	}
 
@@ -108,6 +109,13 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 					ToWorld.InverseTransformVectorNoScale(AimIndexSide[Side]), AimWeight[Side]);
 			}
 		}
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			if (GripWeight[Side] > 0.01f)
+			{
+				Grip(Pose, Side, GripWeight[Side]);
+			}
+		}
 		if (LookWeight > 0.01f)
 		{
 			Look(Pose, ToWorld.InverseTransformPosition(LookTarget), LookWeight);
@@ -138,6 +146,17 @@ private:
 		IndexRoot[1] = Find(TEXT("index_01_r"));
 		PinkyRoot[0] = Find(TEXT("pinky_01_l"));
 		PinkyRoot[1] = Find(TEXT("pinky_01_r"));
+		static const TCHAR* FingerNames[5] = { TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky"), TEXT("thumb") };
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			for (int32 F = 0; F < 5; ++F)
+			{
+				for (int32 S = 0; S < 3; ++S)
+				{
+					FingerAt[Side][F][S] = Find(*FString::Printf(TEXT("%s_%02d_%s"), FingerNames[F], S + 1, Side == 0 ? TEXT("l") : TEXT("r"))).GetInt();
+				}
+			}
+		}
 
 		/* WHICH WAY THE FACE POINTS, in the head bone's own axes. A skeletal mesh faces +Y in its
 		   own space, so in the reference pose the face looks along +Y; carried into the head's
@@ -244,6 +263,78 @@ private:
 		HandCS.SetRotation((Turn * HandCS.GetRotation()).GetNormalized());
 		SetComponentSpace(Pose, Hand[Side], HandCS);
 	}
+
+	/* THE INTERLOCKED GRIP. First the clip's fingers give way to the skeleton's own still pose (so
+	   they stop flexing as the wrestlers strain); then, from the hand's frame as it is now, each
+	   finger fans a little and curls into the palm, joint by joint, over the back of the hand it
+	   holds. Which side the palm is on follows from the hand: with the fingers' line F and the
+	   knuckle line K (little finger to index), F x K points into a right palm and out of a left. */
+	void Grip(FCompactPose& Pose, int32 Side, float Weight)
+	{
+		using namespace WrestleAnimNS;
+		if (!Hand[Side].IsValid() || !MiddleRoot[Side].IsValid() || !IndexRoot[Side].IsValid() || !PinkyRoot[Side].IsValid())
+		{
+			return;
+		}
+		const FBoneContainer& Bones = Pose.GetBoneContainer();
+		for (int32 F = 0; F < 5; ++F)
+		{
+			for (int32 S = 0; S < 3; ++S)
+			{
+				const FCompactPoseBoneIndex B(FingerAt[Side][F][S]);
+				if (B.IsValid())
+				{
+					Pose[B].SetRotation(FQuat::Slerp(Pose[B].GetRotation(), Bones.GetRefPoseTransform(B).GetRotation(), Weight).GetNormalized());
+				}
+			}
+		}
+		const FTransform HandCS = ComponentSpace(Pose, Hand[Side]);
+		const FVector Fing = (ComponentSpace(Pose, MiddleRoot[Side]).GetLocation() - HandCS.GetLocation()).GetSafeNormal();
+		FVector Knuck = ComponentSpace(Pose, IndexRoot[Side]).GetLocation() - ComponentSpace(Pose, PinkyRoot[Side]).GetLocation();
+		Knuck = (Knuck - Fing * FVector::DotProduct(Knuck, Fing)).GetSafeNormal();
+		if (Fing.IsNearlyZero() || Knuck.IsNearlyZero())
+		{
+			return;
+		}
+		const FVector Across = FVector::CrossProduct(Fing, Knuck).GetSafeNormal();
+		const FVector Palm = Side == 1 ? Across : -Across;
+		const FVector CurlAxis = FVector::CrossProduct(Fing, Palm).GetSafeNormal();   // + turns a finger into the palm
+		static const float SpreadDeg[4] = { 7.0f, 2.0f, -3.0f, -8.0f };   // index, middle, ring, little: + toward the index side
+		static const float CurlDeg[3] = { 50.0f, 60.0f, 35.0f };          // knuckle, middle joint, tip
+		for (int32 F = 0; F < 4; ++F)
+		{
+			for (int32 S = 0; S < 3; ++S)
+			{
+				const FCompactPoseBoneIndex B(FingerAt[Side][F][S]);
+				if (!B.IsValid())
+				{
+					continue;
+				}
+				FTransform CS = ComponentSpace(Pose, B);
+				FQuat Turn(CurlAxis, FMath::DegreesToRadians(CurlDeg[S] * Weight));
+				if (S == 0)
+				{
+					Turn = Turn * FQuat(Across, FMath::DegreesToRadians(SpreadDeg[F] * Weight));
+				}
+				CS.SetRotation((Turn * CS.GetRotation()).GetNormalized());
+				SetComponentSpace(Pose, B, CS);
+			}
+		}
+		// The thumb: a light curl in, along the edge of the other's hand.
+		for (int32 S = 1; S < 3; ++S)
+		{
+			const FCompactPoseBoneIndex B(FingerAt[Side][4][S]);
+			if (B.IsValid())
+			{
+				FTransform CS = ComponentSpace(Pose, B);
+				CS.SetRotation((FQuat(CurlAxis, FMath::DegreesToRadians(20.0f * Weight)) * CS.GetRotation()).GetNormalized());
+				SetComponentSpace(Pose, B, CS);
+			}
+		}
+	}
+
+	int32 FingerAt[2][5][3] = {};   // compact pose indices, INDEX_NONE where the skeleton lacks the bone
+	float GripWeight[2] = { 0.0f, 0.0f };
 
 	FVector LookTarget = FVector::ZeroVector;
 	float LookWeight = 0.0f;
