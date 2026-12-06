@@ -34,17 +34,18 @@ def encode_segment(seg, out, lab, parts):
              "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-r", str(FPS), out])
         return
     first, last = seg["from"], seg["to"]
-    frames = last - first + 1
+    speed = float(seg.get("speed", 1.0))   # 0.5: half speed (each recorded frame shown twice)
+    frames = int(round((last - first + 1) / speed))
     fade = f"fade=t=in:s=0:n={FADE},fade=t=out:s={frames - FADE}:n={FADE}"
     src = os.path.join(lab, seg["take"], "Wrestle_%05d.png")
-    inputs = ["-framerate", str(FPS), "-start_number", str(first), "-i", src]
+    inputs = ["-framerate", f"{FPS * speed:g}", "-start_number", str(first), "-i", src]
     if seg.get("caption"):
         inputs += ["-loop", "1", "-framerate", str(FPS), "-i", os.path.join(parts, seg["caption"])]
-        vf = f"[0:v]scale=1920:1080[b];[b][1:v]overlay=0:0:shortest=1,format=yuv420p,{fade}[v]"
+        vf = f"[0:v]fps={FPS},scale=1920:1080[b];[b][1:v]overlay=0:0:shortest=1,format=yuv420p,{fade}[v]"
         run(inputs + ["-frames:v", str(frames), "-filter_complex", vf, "-map", "[v]",
                       "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-r", str(FPS), out])
     else:
-        run(inputs + ["-frames:v", str(frames), "-vf", f"scale=1920:1080,format=yuv420p,{fade}",
+        run(inputs + ["-frames:v", str(frames), "-vf", f"fps={FPS},scale=1920:1080,format=yuv420p,{fade}",
                       "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-r", str(FPS), out])
 
 
