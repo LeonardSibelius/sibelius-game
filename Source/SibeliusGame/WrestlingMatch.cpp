@@ -267,6 +267,7 @@ namespace WrestlingMatchDetail
 	constexpr double BackSkinCm = 1.2;     // knuckle bone line to the skin on the back of the hand
 	constexpr double HandThickCm = 3.2;    // back skin to palm skin
 	constexpr double FingerRadiusCm = 0.85;
+	constexpr double PalmToPalmCm = 4.0;   // knuckle bone to knuckle bone, palms pressed together
 	const TCHAR* SideTag(int32 Side) { return Side == 1 ? TEXT("r") : TEXT("l"); }
 
 	/** A hand's frame from its bones: wrist H, middle knuckle M, along the fingers F, across to the
@@ -438,7 +439,11 @@ FVector AWrestlingMat::InterlaceShift(const USkeletalMeshComponent* Held, int32 
 	}
 	const double Lateral = FMath::Abs(Shift[0]) < FMath::Abs(Shift[1]) ? Shift[0] : Shift[1];
 	const double AlongErr = FVector::DotProduct(M - GM, F);   // her knuckle row to his
-	return K * Lateral + F * AlongErr;
+	// And palm on palm: her knuckle bone 4 cm out from his on his palm side (2 cm of each hand
+	// between bone and palm skin). Without this her hand stayed where it was sent while his fell
+	// short, and the palms were 7-12 cm apart (2026-12-05, "severed fingers").
+	const double DepthErr = -PalmToPalmCm - FVector::DotProduct(GM - M, N);
+	return K * Lateral + F * AlongErr + N * DepthErr;
 }
 
 int32 AWrestlingMat::PairingRowOf(const TCHAR* Move)
@@ -1298,7 +1303,7 @@ void AWrestlingMat::TickAttention()
 			if (Who == 1)
 			{
 				const FVector Error = Weight > 0.01 ? InterlaceShift(Body[0], bSameSide ? Side : 1 - Side, Body[1], Side) : -MatchFit[Side];
-				MatchFit[Side] = (MatchFit[Side] + Error * 0.25).GetClampedToMaxSize(6.0);
+				MatchFit[Side] = (MatchFit[Side] + Error * 0.25).GetClampedToMaxSize(12.0);
 			}
 			Mine->SetReach(Side, Target + (Who == 1 ? MatchFit[Side] : FVector::ZeroVector), static_cast<float>(Weight));
 			// Interlocked: fingers up, palm to the partner's palm, fingers curled over the other hand.

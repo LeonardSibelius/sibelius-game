@@ -328,11 +328,13 @@ private:
 				const FVector X2 = ComponentSpace(Pose, B2).GetLocation();
 				const FVector Tip = X2 + (X2 - X1) * 0.85;
 				double BestCost = 1.0e9;
-				for (double A0 = 0.0; A0 <= 90.0; A0 += 10.0)
+				// A grip, never a fist (Walt, 2026-12-05: in the video both hands closed into fists and
+				// he held "some severed fingers"): the knuckle bends 35-85, the middle joint 15-60.
+				for (double A0 = 35.0; A0 <= 85.0; A0 += 10.0)
 				{
 					const FQuat Q0(CurlAxis, FMath::DegreesToRadians(A0));
 					const FVector P1 = J0 + Q0.RotateVector(X1 - J0);
-					for (double A1 = 0.0; A1 <= 90.0; A1 += 15.0)
+					for (double A1 = 15.0; A1 <= 60.0; A1 += 15.0)
 					{
 						const FVector P2 = P1 + FQuat(CurlAxis, FMath::DegreesToRadians(A0 + A1)).RotateVector(X2 - X1);
 						const FVector P3 = P2 + FQuat(CurlAxis, FMath::DegreesToRadians(A0 + 1.6 * A1)).RotateVector(Tip - X2);

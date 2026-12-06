@@ -740,7 +740,9 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	const FVector Up = FVector::UpVector;
 	const FVector Right = FVector::CrossProduct(Up, BoutLine);
 	const FVector Head = Cam->GetComponentLocation();
-	const FVector Grip = Head + BoutLine * (bLocked ? 48.0 + 6.0 * Balance : 32.0) - Up * (bLocked ? 22.0 : 30.0);
+	// Within his reach: with his eyes now 10 cm ahead of and 6 above his head bone, the old 48/22 put the
+	// grip beyond his arms - his hands stopped 8-11 cm short and the palms never met (2026-12-05).
+	const FVector Grip = Head + BoutLine * (bLocked ? 38.0 + 6.0 * Balance : 32.0) - Up * (bLocked ? 28.0 : 30.0);
 	if (UWrestleAnimInstance* Mine = PlayerOf(Me->GetFirstPersonMesh()))
 	{
 		// With his real body the clip carries his arms except in the grip itself; the stand-in
@@ -767,7 +769,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		for (int32 HerSide = 0; HerSide < 2; ++HerSide)
 		{
 			const FVector Error = bLocked ? InterlaceShift(Me->GetFirstPersonMesh(), 1 - HerSide, Hers, HerSide) : -HerFit[HerSide];
-			HerFit[HerSide] = (HerFit[HerSide] + Error * FMath::Min(1.0f, Dt * 4.0f)).GetClampedToMaxSize(6.0);
+			HerFit[HerSide] = (HerFit[HerSide] + Error * FMath::Min(1.0f, Dt * 4.0f)).GetClampedToMaxSize(12.0);
 		}
 		Theirs->SetReach(1, Grip - Right * 17.0 + BoutLine * PalmGap + HerFit[1], Held);
 		Theirs->SetReach(0, Grip + Right * 17.0 + BoutLine * PalmGap + HerFit[0], Held);
@@ -792,6 +794,18 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			const bool bPalms = HandBack(Me->GetFirstPersonMesh(), 0, QA, NA) && HandBack(Hers, 1, QB, NB);
 			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] poke cm: her R in his L %.1f at %s | his L in her R %.1f at %s | backs %.1f cm apart, facing %.2f"),
 				P1, *W1, P2, *W2, bPalms ? FVector::Dist(QA, QB) : -1.0, bPalms ? FVector::DotProduct(NA, NB) : 0.0);
+			// Where her right hand is against his left: knuckle to knuckle in his hand's frame, and her
+			// wrist against where it was sent.
+			FGripHand HisL, HerR;
+			if (ReadGripHand(Me->GetFirstPersonMesh(), 0, HisL) && ReadGripHand(Hers, 1, HerR))
+			{
+				const FVector D = HerR.Knuckle - HisL.Knuckle;
+				const FVector HerWant = Grip - Right * 17.0 + BoutLine * PalmGap + HerFit[1];   // (logged as sent)
+				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] grip cm: her knuckle from his: up %.1f, across %.1f, out of his back %.1f | her wrist off its target %.1f | fit %.1f | his wrist off his %.1f"),
+					FVector::DotProduct(D, HisL.Along), FVector::DotProduct(D, HisL.Across), FVector::DotProduct(D, HisL.Back),
+					FVector::Dist(HerR.Wrist, HerWant), HerFit[1].Size(),
+					FVector::Dist(HisL.Wrist, Grip - Right * 17.0 - BoutLine * PalmGap));
+			}
 		}
 		// She shifts her feet a little so her own arms are about the right length for the grip.
 		if (bLocked && Theirs->HasClipHands())
