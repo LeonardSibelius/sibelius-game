@@ -490,3 +490,8 @@ Content/5_10_scaleman.uasset
 # The wrestling lab (2026-11-13): a test level with the mat set to auto-start. Play it in the
 # editor to watch matches without the AI city flight. Local only.
 Content/Developers/wpark/WrestleLab/
+
+# The forest hub (2026-12-10): L_Forest is a copy of the paid EasyBiomes demo map (377 MB,
+# ~1.4M placed plants) - local only, backed up to E: with the kit. Rebuild: Tools/Scripts/build_forest_map.py
+Content/Maps/L_Forest.umap
+Content/Maps/L_Forest_BuiltData.uasset
