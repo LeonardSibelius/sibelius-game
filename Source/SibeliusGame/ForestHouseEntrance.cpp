@@ -6,6 +6,7 @@
 #include "TravelTransitionSubsystem.h"
 
 const FName AForestHouseEntrance::ForestLevel(TEXT("L_Forest"));
+const FName AForestHouseEntrance::ArrivalTag(TEXT("FromForestHouse"));
 
 namespace ForestHouseDetail
 {

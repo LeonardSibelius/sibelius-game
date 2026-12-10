@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SibeliusGameGameMode.h"
+#include "ForestHouseEntrance.h"
 #include "SibeliusHUD.h"
 #include "TravelTransitionSubsystem.h"   // the arrival tag a door asked for
 
@@ -66,6 +67,15 @@ AActor* ASibeliusGameGameMode::ChoosePlayerStart_Implementation(AController* Pla
 						{
 							OpenAtticHatchSoon(GetWorld());
 						}
+						return *It;
+					}
+				}
+
+				// Home from a story: out of the forest house's front door, facing the forest.
+				if (Tag == AForestHouseEntrance::ArrivalTag)
+				{
+					for (TActorIterator<AForestHouseEntrance> It(GetWorld()); It; ++It)
+					{
 						return *It;
 					}
 				}

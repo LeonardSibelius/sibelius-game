@@ -1181,7 +1181,7 @@ void ASibeliusGameCharacter::OnHomePressed()
 	const UWorld* World = GetWorld();
 	if (World && !World->GetMapName().EndsWith(AForestHouseEntrance::ForestLevel.ToString()))
 	{
-		UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel);
+		UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel, AForestHouseEntrance::ArrivalTag);   // out the front door
 	}
 }
 

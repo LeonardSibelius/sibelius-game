@@ -29,6 +29,9 @@ public:
 	/** The forest every story returns to. */
 	static const FName ForestLevel;
 
+	/** Home arrives here: on the doorstep, facing the forest (ASibeliusGameGameMode::ChoosePlayerStart). */
+	static const FName ArrivalTag;
+
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Forest")
 	TObjectPtr<UBoxComponent> Door;

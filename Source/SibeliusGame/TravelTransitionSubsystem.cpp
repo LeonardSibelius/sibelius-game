@@ -293,7 +293,8 @@ FText UTravelTransitionSubsystem::ContextLineForLevel(const FString& LevelName)
 	   Matched by name rather than by "is this the first load", because the subsystem
 	   is handed a map name and nothing else, and the boot map is a fixed one
 	   (GameDefaultMap, DefaultEngine.ini). */
-	if (LevelName.Contains(TEXT("Cine_KaiaIntro")))
+	// Since 2026-12-10 the game boots into the forest; going back there needs no word either.
+	if (LevelName.Contains(TEXT("Cine_KaiaIntro")) || LevelName.Contains(TEXT("L_Forest")))
 	{
 		return FText::GetEmpty();
 	}
