@@ -1,3 +1,13 @@
+# REVERSED 2026-12-10 - the forest comes back (see docs/FOREST_HUB_PLAN.md)
+
+Walt, 2026-12-10: "one large forest would be fine ... I want the game to start in the forest."
+The rules below were his of 2026-08-19 and are **no longer in force**. What still holds:
+the kit is paid for, so never delete it; runtime generation did not work in a cooked 5.7
+build, so the forest is ONE large forest generated in the editor and saved, streamed by
+World Partition - not a shuffled deck, not generated at runtime.
+
+---
+
 # Forests — purchased, parked, do not use
 
 **Walt, 2026-08-19.** Many Worlds is out of the game. Do not put it back.
