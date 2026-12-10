@@ -495,3 +495,4 @@ Content/Developers/wpark/WrestleLab/
 # ~1.4M placed plants) - local only, backed up to E: with the kit. Rebuild: Tools/Scripts/build_forest_map.py
 Content/Maps/L_Forest.umap
 Content/Maps/L_Forest_BuiltData.uasset
+Content/Maps/Forest/   # the house lifted from the paid House Furniture demo (build_forest_house.py)
