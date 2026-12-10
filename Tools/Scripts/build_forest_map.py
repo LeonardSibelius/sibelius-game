@@ -5,6 +5,7 @@
 #
 # Idempotent: re-run makes L_Forest afresh from the demo.
 # Run: UnrealEditor-Cmd.exe <uproject> -run=pythonscript -script="<this file>" -unattended -nosplash
+import math
 import unreal
 
 SRC = "/Game/EasyBiomes/Maps/EZ_Poplar_Demo_01"
@@ -32,10 +33,29 @@ ground = hit.to_tuple()[4] if hit else None
 z = (ground.z if ground else centre.z) + 120.0
 log.append(f"landscape centre {centre}, ground hit {ground is not None}, start z {z:.0f}")
 
+# Better: on one of the kit's roads (they are kept clear of plants), facing along it. The middle
+# of the landscape put the first look in a bush (2026-12-10).
+start_at, start_yaw = unreal.Vector(centre.x, centre.y, z), 0.0
+roads = [a for a in actors if "Road" in a.get_class().get_name()]
+best = None
+for r in roads:
+    for sp in r.get_components_by_class(unreal.SplineComponent):
+        length = sp.get_spline_length()
+        if length > 3000.0 and (best is None or length > best[1]):
+            best = (sp, length)
+if best:
+    sp, length = best
+    p = sp.get_location_at_distance_along_spline(length * 0.5, unreal.SplineCoordinateSpace.WORLD)
+    d = sp.get_direction_at_distance_along_spline(length * 0.5, unreal.SplineCoordinateSpace.WORLD)
+    h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(p.x, p.y, p.z + 5000.0), unreal.Vector(p.x, p.y, p.z - 5000.0),
+                                               unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
+    gz = h.to_tuple()[4].z if h else p.z
+    start_at, start_yaw = unreal.Vector(p.x, p.y, gz + 120.0), math.degrees(math.atan2(d.y, d.x))
+    log.append(f"start on road {sp.get_owner().get_name()} ({length/100:.0f} m long) at {start_at}, yaw {start_yaw:.0f}")
 for a in actors:
     if isinstance(a, unreal.PlayerStart):
         unreal.EditorLevelLibrary.destroy_actor(a)
-ps = unreal.EditorLevelLibrary.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(centre.x, centre.y, z), unreal.Rotator(0, 0, 0))
+ps = unreal.EditorLevelLibrary.spawn_actor_from_class(unreal.PlayerStart, start_at, unreal.Rotator(0, 0, start_yaw))
 log.append(f"player start at {ps.get_actor_location()}")
 
 ws = world.get_world_settings()
