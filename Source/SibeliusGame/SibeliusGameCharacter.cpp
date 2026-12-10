@@ -34,6 +34,7 @@
 #include "Kismet/GameplayStatics.h"     // O-to-office: OpenLevel
 #include "Engine/World.h"               // GetMapName for the wander-world check
 #include "TravelTransitionSubsystem.h"  // O-to-office travels through the transition cover
+#include "ForestHouseEntrance.h"        // the forest every story returns to (Home)
 #include "CathedralDoor.h"                // the attic door's travel rule, for the [Go] button
 #include "BranchSubsystem.h"
 #include "ProgressionSubsystem.h"       // FUN-1: the power gates + sauce cheats
@@ -408,6 +409,10 @@ void ASibeliusGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerIn
 	// SIB-39 dev-overlay toggle: H (hide/help). V was taken by Code Vision; H is free
 	// and off the F-row, gizmo keys 1-5, the 6-9/0 branch block, and F/E/V/R/B/WASD.
 	PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &ASibeliusGameCharacter::ToggleDevOverlay);
+
+	// THE WAY HOME (Walt, 2026-12-10: "some universal key to get back to the forest from any future
+	// sub-game"): Home, unused anywhere else, returns to the forest from any level but the forest.
+	PlayerInputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ASibeliusGameCharacter::OnHomePressed);
 
 	// SIB-41 journal/story panel toggle: J.
 	PlayerInputComponent->BindKey(EKeys::J, IE_Pressed, this, &ASibeliusGameCharacter::ToggleJournal);
@@ -1167,6 +1172,16 @@ void ASibeliusGameCharacter::OnBranchDiscardPressed()
 	{
 		BranchPIEComp->Debug_Discard();
 		OnPowerVerbUsed.Broadcast(EPowerVerb::TestDrive);
+	}
+}
+
+void ASibeliusGameCharacter::OnHomePressed()
+{
+	// Back to the forest from any story; in the forest itself Home does nothing.
+	const UWorld* World = GetWorld();
+	if (World && !World->GetMapName().EndsWith(AForestHouseEntrance::ForestLevel.ToString()))
+	{
+		UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel);
 	}
 }
 

@@ -44,6 +44,7 @@ eal.duplicate_asset(SRC, HOUSE)
 world = unreal.EditorLoadingAndSavingUtils.load_map(HOUSE)
 kept, gone, lo, hi = 0, 0, None, None
 door_floor = None
+door_loc = None
 for a in unreal.EditorLevelLibrary.get_all_level_actors():
     c = a.get_class().get_name()
     if c == "WorldSettings":
@@ -61,6 +62,7 @@ for a in unreal.EditorLevelLibrary.get_all_level_actors():
     kept += 1
     if "Door_Outside_B" in c:
         door_floor = o.z - e.z   # the front door's threshold: the ground the house stands on
+        door_loc = o
     mn, mx = o - e, o + e
     lo = mn if lo is None else unreal.Vector(min(lo.x, mn.x), min(lo.y, mn.y), min(lo.z, mn.z))
     hi = mx if hi is None else unreal.Vector(max(hi.x, mx.x), max(hi.y, mx.y), max(hi.z, mx.z))
@@ -85,22 +87,64 @@ ps = next(a for a in actors if isinstance(a, unreal.PlayerStart))
 s_loc, s_yaw = ps.get_actor_location(), ps.get_actor_rotation().yaw
 fwd = unreal.Vector(math.cos(math.radians(s_yaw)), math.sin(math.radians(s_yaw)), 0.0)
 side = unreal.Vector(-fwd.y, fwd.x, 0.0)
-spot = s_loc + fwd * (AHEAD_M * 100.0) + side * (ASIDE_M * 100.0)
-to_start = unreal.Vector(s_loc.x - spot.x, s_loc.y - spot.y, 0.0)
-yaw = math.degrees(math.atan2(to_start.x, -to_start.y))   # turns the house's -Y (front) toward the start
+# Turn it so the front door's outward side faces the start (the door is off the house's middle).
+out_local = unreal.Vector(door_loc.x - hc.x, door_loc.y - hc.y, 0.0) if door_loc else unreal.Vector(0.0, -1.0, 0.0)
+door_xy = unreal.Vector(door_loc.x - hc.x, door_loc.y - hc.y, 0.0) if door_loc else unreal.Vector(0.0, -half.y, 0.0)
+ol = math.hypot(out_local.x, out_local.y) or 1.0
+step_local = unreal.Vector(door_xy.x + out_local.x / ol * 150.0, door_xy.y + out_local.y / ol * 150.0, 0.0)
+# The ground only: trees and plants are ignored by the traces (one stood under the door and lifted it).
+not_ground = [a for a in actors if not isinstance(a, unreal.LandscapeProxy)]
+
+def ground_z(x, y):
+    h = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, s_loc.z + 20000.0), unreal.Vector(x, y, s_loc.z - 20000.0),
+                                               unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, not_ground, unreal.DrawDebugTrace.NONE, True)
+    return h.to_tuple()[4].z if h else None
+
+# The flattest plot near the road (Walt, 2026-12-10: the first plot's slope buried the front door under
+# a hill): every spot 25-70 m ahead and 16-40 m to either side, scored by how far its ground rises and
+# falls under the house; the nearer the first plot (40 ahead, 20 aside) the better on a near-tie.
+best = None
+for ahead in range(25, 71, 5):
+    for aside in (16, 20, 24, 28, 32, 36, 40, -16, -20, -24, -28, -32, -36, -40):
+        sp = s_loc + fwd * (ahead * 100.0) + side * (aside * 100.0)
+        ts = unreal.Vector(s_loc.x - sp.x, s_loc.y - sp.y, 0.0)
+        yw = math.degrees(math.atan2(ts.y, ts.x) - math.atan2(out_local.y, out_local.x))
+        zs = []
+        for fx in (-1, 0, 1):
+            for fy in (-1, 0, 1):
+                c = sp + turn(unreal.Vector(half.x * fx, half.y * fy, 0.0), yw)
+                z = ground_z(c.x, c.y)
+                if z is not None:
+                    zs.append(z)
+        stp = sp + turn(step_local, yw)
+        zstep = ground_z(stp.x, stp.y)
+        if len(zs) < 9 or zstep is None:
+            continue
+        score = (max(zs + [zstep]) - min(zs + [zstep])) + 3.0 * math.hypot(ahead - AHEAD_M, aside - ASIDE_M)
+        if best is None or score < best[0]:
+            best = (score, sp, yw, zstep, zs, ahead, aside)
+score, spot, yaw, ground, zs, ahead, aside = best
 rot = unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw)   # (Python takes roll, pitch, yaw - positional put 72 into pitch and buried it)
-# The ground under the house: sampled at its corners and middle; it sits on the highest so it never sinks.
-zs = []
-for fx, fy in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, 0)):
-    corner = spot + turn(unreal.Vector(half.x * fx, half.y * fy, 0.0), yaw)
-    z = trace_z(world, corner.x, corner.y, s_loc.z)
-    if z is not None:
-        zs.append(z)
-ground = min(zs) if zs else s_loc.z - 120.0   # the lowest: the foundation never floats (higher ground just covers it)
-log.append(f"house spot {spot}, yaw {yaw:.0f}, ground samples {[round(z) for z in zs]} -> {ground:.0f}")
+# Its threshold on the ground at the doorstep: the door is never buried; elsewhere a little rise or dip.
+log.append(f"house spot {spot} ({ahead} m ahead, {aside} m aside), yaw {yaw:.0f}, ground under it {[round(z) for z in zs]}, doorstep {ground:.0f}")
 loc = unreal.Vector(spot.x, spot.y, ground) - turn(hc, yaw)
 xf = unreal.Transform(loc, rot, unreal.Vector(1.0, 1.0, 1.0))
 unreal.EditorLevelUtils.add_level_to_world_with_transform(world, HOUSE, unreal.LevelStreamingAlwaysLoaded, xf)
+
+# The way in: the E-spot on the front doorstep (AForestHouseEntrance), facing out.
+for a in unreal.EditorLevelLibrary.get_all_level_actors():
+    if a is not None and a.get_class().get_name() == "ForestHouseEntrance":
+        unreal.EditorLevelLibrary.destroy_actor(a)
+entrance_cls = unreal.load_class(None, "/Script/SibeliusGame.ForestHouseEntrance")
+if door_loc and entrance_cls:
+    door_w = loc + turn(unreal.Vector(door_loc.x, door_loc.y, door_floor), yaw)
+    out_w = turn(out_local, yaw)
+    n = math.hypot(out_w.x, out_w.y) or 1.0
+    at = unreal.Vector(door_w.x + out_w.x / n * 60.0, door_w.y + out_w.y / n * 60.0, door_w.z + 130.0)
+    ent = unreal.EditorLevelLibrary.spawn_actor_from_class(entrance_cls, at, unreal.Rotator(roll=0.0, pitch=0.0, yaw=math.degrees(math.atan2(out_w.y, out_w.x))))
+    log.append(f"entrance at {at} (door {door_w})")
+    lab = unreal.Vector(at.x + out_w.x / n * 250.0, at.y + out_w.y / n * 250.0, ground + 100.0)
+    log.append(f"LAB -LabAt={lab.x:.0f},{lab.y:.0f},{lab.z:.0f} -LabAim={math.degrees(math.atan2(-out_w.y, -out_w.x)):.0f},-5")
 
 # 3. Clear the plants where it stands.
 corners = [spot + turn(unreal.Vector(half.x * fx + CLEAR_MARGIN * fx, half.y * fy + CLEAR_MARGIN * fy, 0.0), yaw)

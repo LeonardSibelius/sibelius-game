@@ -203,6 +203,7 @@ protected:
 	void OnBranchMergePressed();    //                 (key 7)
 	void OnBranchDiscardPressed();  //                 (key 8)
 	void OnDeployPressed();         // Deploy verb     (key 0)
+	void OnHomePressed();           // back to the forest (Home)
 
 	/* THE BATTLE, ON KEYS. Walt, testing the meadow: "I wish you would set this up so I
 	   don't have to do the console commands." Fair - nobody should need a console to play

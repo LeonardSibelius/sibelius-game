@@ -4,7 +4,8 @@
 // level that has no mat: with -LabShots=N on the command line this takes a picture every N
 // seconds of game time (Lab_00000.png ...) once -LabShotsAfter=S seconds have passed, with the
 // HUD hidden; -LabTurn=D turns the player's view D degrees a second, so a run looks all round.
-// -LabAt=X,Y,Z -LabAim=Yaw,Pitch puts a camera there instead (levels with no start point).
+// -LabAt=X,Y,Z -LabAim=Yaw,Pitch puts the player there (or a camera, where there is no player).
+// -LabKeys=E@25,Home@70 presses those keys at those game times (seconds since the lab began).
 // Without the switch it does nothing.
 
 #pragma once
@@ -35,4 +36,5 @@ private:
 	int32 Index = 0;
 	bool bCamPlaced = false;
 	FString At, Aim;
+	TArray<TTuple<float, FKey, bool>> Keys;   // when, which, down (true) or up
 };
