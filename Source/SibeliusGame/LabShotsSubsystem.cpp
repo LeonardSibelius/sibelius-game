@@ -19,6 +19,8 @@ void ULabShotsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	FParse::Value(FCommandLine::Get(), TEXT("LabShots="), Every);
 	FParse::Value(FCommandLine::Get(), TEXT("LabShotsAfter="), After);
+	FParse::Value(FCommandLine::Get(), TEXT("LabAtAfter="), AtAfter);
+	bShowUI = FParse::Param(FCommandLine::Get(), TEXT("LabUI"));
 	FParse::Value(FCommandLine::Get(), TEXT("LabTurn="), Turn);
 	FParse::Value(FCommandLine::Get(), TEXT("LabAt="), At, false);   // false: keep the commas
 	FParse::Value(FCommandLine::Get(), TEXT("LabAim="), Aim, false);
@@ -64,7 +66,7 @@ bool ULabShotsSubsystem::Tick(float Dt)
 		return true;
 	}
 	Clock += Dt;
-	if (!bCamPlaced && !At.IsEmpty() && (PC->GetPawn() || Clock > 5.0f))
+	if (!bCamPlaced && !At.IsEmpty() && Clock >= AtAfter && (PC->GetPawn() || Clock > AtAfter + 5.0f))
 	{
 		bCamPlaced = true;
 		TArray<FString> P, R;
@@ -89,7 +91,7 @@ bool ULabShotsSubsystem::Tick(float Dt)
 	}
 	if (PC->GetHUD())
 	{
-		PC->GetHUD()->bShowHUD = false;
+		PC->GetHUD()->bShowHUD = bShowUI;   // -LabUI keeps the HUD (prompts, toasts) in the pictures
 	}
 	if (Turn != 0.0f && Clock > After)
 	{
@@ -117,7 +119,13 @@ bool ULabShotsSubsystem::Tick(float Dt)
 	if (Clock >= NextShot)
 	{
 		NextShot = Clock + Every;
-		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Lab_%05d.png"), Index++), /*bShowUI=*/false, /*bAddFilenameSuffix=*/false);
+		if (bShowUI)
+		{
+			const AHUD* Hud = PC->GetHUD();
+			UE_LOG(LogTemp, Display, TEXT("[Lab] shot %d in %s: HUD %s, shown %d, pawn %s"), Index, *World->GetMapName(),
+				*GetNameSafe(Hud ? Hud->GetClass() : nullptr), Hud ? (int32)Hud->bShowHUD : -1, *GetNameSafe(PC->GetPawn()));
+		}
+		FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Lab_%05d.png"), Index++), /*bShowUI=*/bShowUI, /*bAddFilenameSuffix=*/false);
 	}
 	return true;
 }

@@ -38,6 +38,7 @@ TArray<FControlRow> BuildRows(const UObject* WorldContext)
 		{ TEXT("G"), TEXT("Generate — type what a film is about"), Owned(EPowerVerb::Generate) },
 
 		{ TEXT("M"), TEXT("this menu - status, records, controls, graphics, challenges"), true },
+		{ TEXT("Home"), TEXT("back to the forest, out of the house's front door"), true },
 		{ TEXT("J"), TEXT("how to play"), true },
 		// H (developer overlay) is DELIBERATELY ABSENT. Walt, 2026-08-31: "take H out of
 		// both." It is a debug toggle, and unifying the two lists had just promoted it

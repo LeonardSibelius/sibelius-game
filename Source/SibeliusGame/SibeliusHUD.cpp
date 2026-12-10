@@ -1,6 +1,7 @@
 // SibeliusHUD.cpp — center reticle + developer overlay (SIB-39).
 
 #include "SibeliusHUD.h"
+#include "ForestHouseEntrance.h"   // the forest: its goal line, no [O]
 #include "ChallengeTypes.h"                   // the agents' challenges: a banner when a tier falls
 #include "ProteinMachine.h"
 #include "Engine/Canvas.h"
@@ -870,6 +871,12 @@ FString ASibeliusHUD::ComputeObjective() const
 		return FString();
 	}
 
+	// The forest (Walt, 2026-12-10: the game starts there): the one next thing is the house.
+	if (AForestHouseEntrance::IsForest(W))
+	{
+		return TEXT("Find the house in the woods. [E] at its front door goes inside.");
+	}
+
 	// 0) A refuser wave overrides everything — teach the fight under pressure.
 	if (const UHallAlarmSubsystem* Alarm = GI->GetSubsystem<UHallAlarmSubsystem>())
 	{
@@ -1184,9 +1191,9 @@ void ASibeliusHUD::DrawBackToOfficeHint()
 	}
 
 	const ASibeliusGameCharacter* PlayerChar = Cast<ASibeliusGameCharacter>(GetOwningPawn());
-	if (!PlayerChar || !PlayerChar->IsAwayFromOffice())
+	if (!PlayerChar || !PlayerChar->IsAwayFromOffice() || AForestHouseEntrance::IsForest(GetWorld()))
 	{
-		return;
+		return;   // (the forest's way in is the house)
 	}
 
 	const FString Hint = TEXT("[O] Back to Office");

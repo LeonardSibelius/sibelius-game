@@ -32,7 +32,19 @@ public:
 	/** Home arrives here: on the doorstep, facing the forest (ASibeliusGameGameMode::ChoosePlayerStart). */
 	static const FName ArrivalTag;
 
+	/** The player's character began play somewhere: the hints that teach the house and the Home
+	 *  key, each once a session (ASibeliusGameCharacter::BeginPlay). */
+	static void PlayerArrived(APawn* Player);
+
+	/** True in the forest itself (PIE prefix or not). */
+	static bool IsForest(const UWorld* World);
+
 private:
+	/** Where Home arrives: 2 m out from the door, facing the forest (the actor's own spot). */
+	UPROPERTY(VisibleAnywhere, Category = "Forest")
+	TObjectPtr<USceneComponent> Arrival;
+
+	/** The [E] zone, hugging the door - arriving inside it showed "Go inside" to someone facing away. */
 	UPROPERTY(VisibleAnywhere, Category = "Forest")
 	TObjectPtr<UBoxComponent> Door;
 };

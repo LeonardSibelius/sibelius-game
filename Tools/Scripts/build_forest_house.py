@@ -21,7 +21,11 @@ X0, X1, Y0, Y1 = -3200.0, -800.0, 8300.0, 13800.0
 SKIP = ("Sky", "PostProcess", "Lightmass", "Landscape", "HeightFog", "DirectionalLight", "Road", "SideWalk",
         "WorldSettings", "Brush", "GameMode", "PlayerStart", "Atmosphere", "Volume", "Fence")
 AHEAD_M, ASIDE_M = 40.0, 20.0     # from the start: along the road, then to its side
-CLEAR_MARGIN = 500.0              # plants cleared this far round the house (cm)
+CLEAR_MARGIN = 500.0              # trees and bushes cleared this far round the house (cm)
+SMALL_MARGIN = 40.0               # grass, ferns, flowers: right up to the walls (Walt, 2026-12-10: "polish" - the
+                                  # 5 m margin for everything left a bare dirt yard round the house)
+TALL_CM = 250.0                   # a plant this tall or more is a tree or bush
+STEP_OUT, STEP_HALF = 350.0, 160.0   # the doorstep kept clear: this far out from the door, this wide each side
 log = []
 eal = unreal.EditorAssetLibrary
 
@@ -140,10 +144,11 @@ if door_loc and entrance_cls:
     door_w = loc + turn(unreal.Vector(door_loc.x, door_loc.y, door_floor), yaw)
     out_w = turn(out_local, yaw)
     n = math.hypot(out_w.x, out_w.y) or 1.0
-    at = unreal.Vector(door_w.x + out_w.x / n * 60.0, door_w.y + out_w.y / n * 60.0, door_w.z + 130.0)
+    # The actor stands where Home arrives, 2 m out, facing the forest; its [E] box reaches back to the door.
+    at = unreal.Vector(door_w.x + out_w.x / n * 200.0, door_w.y + out_w.y / n * 200.0, door_w.z + 100.0)
     ent = unreal.EditorLevelLibrary.spawn_actor_from_class(entrance_cls, at, unreal.Rotator(roll=0.0, pitch=0.0, yaw=math.degrees(math.atan2(out_w.y, out_w.x))))
     log.append(f"entrance at {at} (door {door_w})")
-    lab = unreal.Vector(at.x + out_w.x / n * 250.0, at.y + out_w.y / n * 250.0, ground + 100.0)
+    lab = unreal.Vector(at.x + out_w.x / n * 110.0, at.y + out_w.y / n * 110.0, ground + 100.0)
     log.append(f"LAB -LabAt={lab.x:.0f},{lab.y:.0f},{lab.z:.0f} -LabAim={math.degrees(math.atan2(-out_w.y, -out_w.x)):.0f},-5")
 
 # 3. Clear the plants where it stands.
@@ -153,6 +158,7 @@ bmin = unreal.Vector(min(c.x for c in corners), min(c.y for c in corners), groun
 bmax = unreal.Vector(max(c.x for c in corners), max(c.y for c in corners), ground + 6000.0)
 box = unreal.Box(bmin, bmax)
 removed = 0
+tall_n = 0
 for a in actors:
     if a is None or "L_ForestHouse" in a.get_path_name():
         continue   # gone with an old house level, or the house itself
@@ -164,16 +170,27 @@ for a in actors:
         if idx:
             # Only those whose own spot is inside the footprint (the box test also catches big crowns).
             keep_out = []
+            mesh = comp.static_mesh
+            mesh_h = mesh.get_bounds().box_extent.z * 2.0 if mesh else 0.0
             for i in idx:
                 t = comp.get_instance_transform(i, True)
                 p = t.translation
                 local = turn(unreal.Vector(p.x - spot.x, p.y - spot.y, 0.0), yaw, back=True)
-                if abs(local.x) <= half.x + CLEAR_MARGIN and abs(local.y) <= half.y + CLEAR_MARGIN:
+                tall = mesh_h * t.scale3d.z >= TALL_CM
+                m = CLEAR_MARGIN if tall else SMALL_MARGIN
+                on_step = False
+                if door_loc:
+                    rel = unreal.Vector(local.x - door_xy.x, local.y - door_xy.y, 0.0)
+                    along = (rel.x * out_local.x + rel.y * out_local.y) / ol
+                    across = abs(rel.x * out_local.y - rel.y * out_local.x) / ol
+                    on_step = -50.0 <= along <= STEP_OUT and across <= STEP_HALF
+                if (abs(local.x) <= half.x + m and abs(local.y) <= half.y + m) or on_step:
                     keep_out.append(i)
+                    tall_n += 1 if tall else 0
             if keep_out:
                 comp.remove_instances(sorted(keep_out, reverse=True))
                 removed += len(keep_out)
-log.append(f"plants cleared: {removed}")
+log.append(f"plants cleared: {removed} ({tall_n} trees and bushes)")
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 log.append("saved")
 open(OUT, "w", encoding="utf-8").write(chr(10).join(str(x) for x in log))

@@ -187,6 +187,7 @@ void ASibeliusGameCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	TempleShadows::ApplyFor(GetWorld());   // the Archaic Temple without virtual shadow maps
+	AForestHouseEntrance::PlayerArrived(this);   // the forest's hints: the house, then the Home key
 
 	// FUN-3: purchased upgrades land on the fresh components (which just spawned
 	// with authored defaults, so this is exact — never a double apply).
@@ -592,7 +593,8 @@ void ASibeliusGameCharacter::ReturnToOffice()
 {
 	// O acts in EVERY away-from-office level (forest, temple, cathedral, future worlds); in
 	// the office it's a no-op, so a single press is safe to leave bound everywhere.
-	if (IsAwayFromOffice())
+	// Not from the forest: the way in there is the house, Kaia's intro and all (Walt, 2026-12-10).
+	if (IsAwayFromOffice() && !AForestHouseEntrance::IsForest(GetWorld()))
 	{
 		/* From Isla's keep it lands in the attic, by her portal (Walt, 2026-10-24: "can you
 		   make the [O] return to office actually return to the attic?"). The attic's
@@ -1179,7 +1181,7 @@ void ASibeliusGameCharacter::OnHomePressed()
 {
 	// Back to the forest from any story; in the forest itself Home does nothing.
 	const UWorld* World = GetWorld();
-	if (World && !World->GetMapName().EndsWith(AForestHouseEntrance::ForestLevel.ToString()))
+	if (World && !AForestHouseEntrance::IsForest(World))
 	{
 		UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel, AForestHouseEntrance::ArrivalTag);   // out the front door
 	}

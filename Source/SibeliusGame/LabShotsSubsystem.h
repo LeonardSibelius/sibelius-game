@@ -35,6 +35,8 @@ private:
 	float NextShot = 0.0f;
 	int32 Index = 0;
 	bool bCamPlaced = false;
+	float AtAfter = 0.0f;   // -LabAtAfter=S: move there only after S seconds (see where the game put him first)
+	bool bShowUI = false;   // -LabUI: the pictures include the HUD (prompts, toasts, menus)
 	FString At, Aim;
 	TArray<TTuple<float, FKey, bool>> Keys;   // when, which, down (true) or up
 };

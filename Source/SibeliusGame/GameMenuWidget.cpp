@@ -9,6 +9,8 @@
 #include "NpcCouncilSession.h"         // the COUNCIL button, and whether to show it
 #include "ChatEasterEggs.h"            // FOUND, on RECORDS
 #include "SibeliusGameCharacter.h"     // OpenCouncil
+#include "ForestHouseEntrance.h"       // FOREST: the level, and the doorstep to arrive on
+#include "TravelTransitionSubsystem.h"
 #include "GraphicsAutoDetectSubsystem.h"   // GRAPHICS: AUTO-DETECT
 #include "ChallengeTypes.h"                // CHALLENGES
 #include "Widgets/Layout/SScrollBox.h"
@@ -98,6 +100,31 @@ TSharedRef<SWidget> UGameMenuWidget::RebuildWidget()
 						[ TabButton(NSLOCTEXT("Sibelius", "MenuTabChallenges", "CHALLENGES"), ETab::Challenges) ]
 						+ SHorizontalBox::Slot().FillWidth(1.0f)
 						[ SNullWidget::NullWidget ]
+						/* FOREST (Walt, 2026-12-10: "some universal key to get back to the forest from
+						   any future sub-game"): the Home key, as a button, for whoever never reads the
+						   controls. Not a tab - it leaves - so it sits on the right; hidden in the forest. */
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)
+						[
+							SNew(SButton)
+							.ContentPadding(FMargin(22.0f, 8.0f))
+							.Visibility_Lambda([this]()
+							{
+								return AForestHouseEntrance::IsForest(GetWorld()) ? EVisibility::Collapsed : EVisibility::Visible;
+							})
+							.ToolTipText(NSLOCTEXT("Sibelius", "MenuForestTip", "Back to the forest, out of the house's front door. [Home] does it from anywhere."))
+							.OnClicked_Lambda([this]()
+							{
+								CloseMenu();
+								UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel, AForestHouseEntrance::ArrivalTag);
+								return FReply::Handled();
+							})
+							[
+								SNew(STextBlock)
+								.Text(NSLOCTEXT("Sibelius", "MenuForest", "FOREST"))
+								.Font(Font("Bold", 20))
+								.ColorAndOpacity(Heading)
+							]
+						]
 						/* THE COUNCIL is not a tab: it leaves the menu for the meeting panel, so it
 						   sits apart on the right. Collapsed wherever chat is off — Shipping, and
 						   any build with no chat service — so the Steam build shows no AI door. */
