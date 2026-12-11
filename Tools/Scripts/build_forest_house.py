@@ -21,11 +21,13 @@ X0, X1, Y0, Y1 = -3200.0, -800.0, 8300.0, 13800.0
 SKIP = ("Sky", "PostProcess", "Lightmass", "Landscape", "HeightFog", "DirectionalLight", "Road", "SideWalk",
         "WorldSettings", "Brush", "GameMode", "PlayerStart", "Atmosphere", "Volume", "Fence")
 AHEAD_M, ASIDE_M = 40.0, 20.0     # from the start: along the road, then to its side
+YARD_Z = -30.0                    # the demo's ground: floor 60 cm, walls' foot -59 cm
+FLOOR_UP, WALL_DOWN = 90.0, 29.0  # floor above the yard; walls below it
 CLEAR_MARGIN = 500.0              # trees and bushes cleared this far round the house (cm)
 SMALL_MARGIN = 40.0               # grass, ferns, flowers: right up to the walls (Walt, 2026-12-10: "polish" - the
                                   # 5 m margin for everything left a bare dirt yard round the house)
 TALL_CM = 250.0                   # a plant this tall or more is a tree or bush
-STEP_OUT, STEP_HALF = 350.0, 160.0   # the doorstep kept clear: this far out from the door, this wide each side
+STEP_OUT, STEP_HALF = 550.0, 160.0   # the doorstep kept clear: this far out from the door, this wide each side
 log = []
 eal = unreal.EditorAssetLibrary
 
@@ -58,7 +60,15 @@ for a in unreal.EditorLevelLibrary.get_all_level_actors():
     # One house's parts are small and near its floor; a few demo pieces reach 27 m down and 33 m up,
     # which lifted the whole house into the sky when its "foundation" was measured from them.
     sized = e.x <= 1200 and e.y <= 1200 and e.z <= 1200 and -800 <= o.z <= 2500
-    keep = (not any(k in c for k in SKIP)) and not flat_ground and sized and X0 <= o.x <= X1 and Y0 <= o.y <= Y1
+    meshes = " ".join(m.static_mesh.get_name() for m in a.get_components_by_class(unreal.StaticMeshComponent) if m.static_mesh)
+    # Not the demo's car (Walt, 2026-12-10: "the car is sunk into the ground") nor its yard fence: a house
+    # alone in the woods, nothing to sit wrongly on the hills round it.
+    # Nor its lawn tiles and driveway (SM_Road_02, SM_DriveWay_01): flat sheets at the yard's height that
+    # float over a hollow or cut into a rise.
+    flat_yard = e.z < 5.0 and o.z < 20.0 and (e.x > 100.0 or e.y > 100.0)
+    yard_thing = ("SM_Car_" in meshes or "Fence" in meshes or "SM_Road" in meshes or "DriveWay" in meshes
+                  or "SideWalk" in meshes or "Hedge" in meshes or flat_yard or a.get_actor_label().startswith("Car"))
+    keep = (not any(k in c for k in SKIP)) and not flat_ground and sized and not yard_thing and X0 <= o.x <= X1 and Y0 <= o.y <= Y1
     if not keep:
         unreal.EditorLevelLibrary.destroy_actor(a)
         gone += 1
@@ -76,7 +86,10 @@ log.append(f"made {HOUSE}: kept {kept}, deleted {gone}, bounds {lo} .. {hi}")
 # The house in its own space: centre on the ground, front (the side with the doors, -Y) toward the start.
 # Its ground: the front door's threshold (a cellar 10 m down, then stray pieces, put the "bottom"
 # far below the floor and the house floated).
-hc = unreal.Vector((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, door_floor if door_floor is not None else 0.0)
+# Its ground: the demo's YARD (Walt, 2026-12-10: "the house is sunk into the ground ... the living room
+# floor is dirt and grass"). The floor (z 60) stands 90 cm above the yard (z -30: the porch steps' foot,
+# the plants' roots); the walls reach 29 cm below it. Setting the floor on the ground buried it all.
+hc = unreal.Vector((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, YARD_Z)
 log.append(f"front door threshold z {door_floor}")
 half = unreal.Vector((hi.x - lo.x) * 0.5, (hi.y - lo.y) * 0.5, 0.0)
 
@@ -95,7 +108,7 @@ side = unreal.Vector(-fwd.y, fwd.x, 0.0)
 out_local = unreal.Vector(door_loc.x - hc.x, door_loc.y - hc.y, 0.0) if door_loc else unreal.Vector(0.0, -1.0, 0.0)
 door_xy = unreal.Vector(door_loc.x - hc.x, door_loc.y - hc.y, 0.0) if door_loc else unreal.Vector(0.0, -half.y, 0.0)
 ol = math.hypot(out_local.x, out_local.y) or 1.0
-step_local = unreal.Vector(door_xy.x + out_local.x / ol * 150.0, door_xy.y + out_local.y / ol * 150.0, 0.0)
+step_local = unreal.Vector(door_xy.x + out_local.x / ol * 400.0, door_xy.y + out_local.y / ol * 400.0, 0.0)   # the porch steps' foot
 # The ground only: trees and plants are ignored by the traces (one stood under the door and lifted it).
 not_ground = [a for a in actors if not isinstance(a, unreal.LandscapeProxy)]
 
@@ -108,29 +121,34 @@ def ground_z(x, y):
 # a hill): every spot 25-70 m ahead and 16-40 m to either side, scored by how far its ground rises and
 # falls under the house; the nearer the first plot (40 ahead, 20 aside) the better on a near-tie.
 best = None
-for ahead in range(25, 71, 5):
-    for aside in (16, 20, 24, 28, 32, 36, 40, -16, -20, -24, -28, -32, -36, -40):
+for ahead in range(20, 151, 10):
+    for aside in (16, 24, 32, 40, 48, 56, -16, -24, -32, -40, -48, -56):
         sp = s_loc + fwd * (ahead * 100.0) + side * (aside * 100.0)
         ts = unreal.Vector(s_loc.x - sp.x, s_loc.y - sp.y, 0.0)
         yw = math.degrees(math.atan2(ts.y, ts.x) - math.atan2(out_local.y, out_local.x))
         zs = []
-        for fx in (-1, 0, 1):
-            for fy in (-1, 0, 1):
+        for fx in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            for fy in (-1.0, -0.5, 0.0, 0.5, 1.0):
                 c = sp + turn(unreal.Vector(half.x * fx, half.y * fy, 0.0), yw)
                 z = ground_z(c.x, c.y)
                 if z is not None:
                     zs.append(z)
         stp = sp + turn(step_local, yw)
         zstep = ground_z(stp.x, stp.y)
-        if len(zs) < 9 or zstep is None:
+        if len(zs) < 25 or zstep is None:
             continue
-        score = (max(zs + [zstep]) - min(zs + [zstep])) + 3.0 * math.hypot(ahead - AHEAD_M, aside - ASIDE_M)
+        # The yard height: the steps' foot on the ground if it can be, but the floor 10 cm over the
+        # highest ground under the house and the walls' foot no higher than its lowest.
+        lo_ok, hi_ok = max(zs) - (FLOOR_UP - 10.0), min(zs) + WALL_DOWN
+        fits = lo_ok <= hi_ok
+        ref = min(max(zstep, lo_ok), hi_ok) if fits else lo_ok
+        score = (0.0 if fits else 1000.0 + (lo_ok - hi_ok)) + (max(zs) - min(zs)) + 2.0 * abs(ref - zstep)             + 1.0 * math.hypot(ahead - AHEAD_M, aside - ASIDE_M)
         if best is None or score < best[0]:
-            best = (score, sp, yw, zstep, zs, ahead, aside)
-score, spot, yaw, ground, zs, ahead, aside = best
+            best = (score, sp, yw, ref, zs, ahead, aside, zstep, fits)
+score, spot, yaw, ground, zs, ahead, aside, zstep, fits = best
 rot = unreal.Rotator(roll=0.0, pitch=0.0, yaw=yaw)   # (Python takes roll, pitch, yaw - positional put 72 into pitch and buried it)
-# Its threshold on the ground at the doorstep: the door is never buried; elsewhere a little rise or dip.
-log.append(f"house spot {spot} ({ahead} m ahead, {aside} m aside), yaw {yaw:.0f}, ground under it {[round(z) for z in zs]}, doorstep {ground:.0f}")
+log.append(f"house spot {spot} ({ahead} m ahead, {aside} m aside), yaw {yaw:.0f}, ground under it {round(min(zs))}..{round(max(zs))}, "
+           f"steps' foot ground {zstep:.0f}, yard set at {ground:.0f} (floor {ground + FLOOR_UP:.0f}), fits {fits}")
 loc = unreal.Vector(spot.x, spot.y, ground) - turn(hc, yaw)
 xf = unreal.Transform(loc, rot, unreal.Vector(1.0, 1.0, 1.0))
 unreal.EditorLevelUtils.add_level_to_world_with_transform(world, HOUSE, unreal.LevelStreamingAlwaysLoaded, xf)
@@ -148,7 +166,7 @@ if door_loc and entrance_cls:
     at = unreal.Vector(door_w.x + out_w.x / n * 200.0, door_w.y + out_w.y / n * 200.0, door_w.z + 100.0)
     ent = unreal.EditorLevelLibrary.spawn_actor_from_class(entrance_cls, at, unreal.Rotator(roll=0.0, pitch=0.0, yaw=math.degrees(math.atan2(out_w.y, out_w.x))))
     log.append(f"entrance at {at} (door {door_w})")
-    lab = unreal.Vector(at.x + out_w.x / n * 110.0, at.y + out_w.y / n * 110.0, ground + 100.0)
+    lab = unreal.Vector(at.x + out_w.x / n * 300.0, at.y + out_w.y / n * 300.0, zstep + 120.0)
     log.append(f"LAB -LabAt={lab.x:.0f},{lab.y:.0f},{lab.z:.0f} -LabAim={math.degrees(math.atan2(-out_w.y, -out_w.x)):.0f},-5")
 
 # 3. Clear the plants where it stands.
