@@ -35,9 +35,16 @@ void ULabShotsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			if (Item.Split(TEXT("@"), &Name, &When))
 			{
 				// Down, then up a fifth of a second later: Enhanced Input reads the key once a frame, and
-				// a press and release in the same frame never "started" anything.
-				Keys.Add(MakeTuple(FCString::Atof(*When), FKey(*Name), true));
-				Keys.Add(MakeTuple(FCString::Atof(*When) + 0.2f, FKey(*Name), false));
+				// a press and release in the same frame never "started" anything. "W@27+8" holds it 8 s
+				// (walking somewhere: the way into the forest theatre).
+				FString Start = When, Hold;
+				float HoldFor = 0.2f;
+				if (When.Split(TEXT("+"), &Start, &Hold))
+				{
+					HoldFor = FMath::Max(0.2f, FCString::Atof(*Hold));
+				}
+				Keys.Add(MakeTuple(FCString::Atof(*Start), FKey(*Name), true));
+				Keys.Add(MakeTuple(FCString::Atof(*Start) + HoldFor, FKey(*Name), false));
 			}
 		}
 	}

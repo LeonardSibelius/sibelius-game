@@ -497,3 +497,5 @@ Content/Maps/L_Forest.umap
 Content/Maps/L_Forest_BuiltData.uasset
 # the house lifted from the paid House Furniture demo (build_forest_house.py)
 Content/Maps/Forest/
+# Meridian 1988: Scorpio Theatre - PAID (Dekogon), the forest theatre (build_forest_theatre.py)
+Content/MERIDIAN/
