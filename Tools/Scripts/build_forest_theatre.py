@@ -9,7 +9,11 @@
 #
 # Run after build_forest_house.py (it finds the house's doorstep). Idempotent.
 import math
+import sys
 import unreal
+
+sys.path.insert(0, "C:/Users/wpark/projects/sibelius-game/Tools/Scripts")
+import theatre_sign
 
 SRC = "/Game/MERIDIAN/VOL2_ScorpioTheatre/Maps/BUILDINGS_Movie_Theatre_01a"
 THEATRE = "/Game/Maps/Forest/L_ForestTheatre"
@@ -51,6 +55,7 @@ for a in unreal.EditorLevelLibrary.get_all_level_actors():
     if "SM_Door_Commercial_NN_06" in meshes and o.y < -900.0:   # the front glass doors and their handles
         unreal.EditorLevelLibrary.destroy_actor(a)
         gone += 1
+theatre_sign.rebrand(log)   # SIBELIUS on the marquee, not SCORPIO; the oval panels off (theatre_sign.py)
 unreal.EditorLoadingAndSavingUtils.save_current_level()
 log.append(f"made {THEATRE}: front door pieces taken out {gone}")
 
