@@ -23,7 +23,13 @@ SKIP = ("Sky", "PostProcess", "Lightmass", "Landscape", "HeightFog", "Directiona
 AHEAD_M, ASIDE_M = 40.0, 20.0     # from the start: along the road, then to its side
 YARD_Z = -30.0                    # the demo's ground: floor 60 cm, walls' foot -59 cm
 FLOOR_UP, WALL_DOWN = 90.0, 29.0  # floor above the yard; walls below it
-CLEAR_MARGIN = 500.0              # trees and bushes cleared this far round the house (cm)
+CLEAR_MARGIN = 500.0
+# The game starts here (Walt, 2026-12-10: "make the player start closer to the house ... sees the house
+# clearly at start"): this far out from the front door, facing it, down a lane cleared of trees.
+START_OUT = 2000.0
+LANE_NEAR, LANE_FAR = 250.0, 700.0   # the lane's half-width at the start and at the house (8.4 m wide)
+LANE_TALL_CM = 150.0                 # in the lane, anything taller goes
+START_CLEAR, START_TALL_CM = 400.0, 50.0   # round the start, anything taller than this (no fern in the face)              # trees and bushes cleared this far round the house (cm)
 SMALL_MARGIN = 40.0               # grass, ferns, flowers: right up to the walls (Walt, 2026-12-10: "polish" - the
                                   # 5 m margin for everything left a bare dirt yard round the house)
 TALL_CM = 250.0                   # a plant this tall or more is a tree or bush
@@ -102,6 +108,13 @@ for lvl in list(unreal.EditorLevelUtils.get_levels(world)):
 actors = [a for a in unreal.EditorLevelLibrary.get_all_level_actors() if a is not None]
 ps = next(a for a in actors if isinstance(a, unreal.PlayerStart))
 s_loc, s_yaw = ps.get_actor_location(), ps.get_actor_rotation().yaw
+# The plot is chosen from the ROAD start (build_forest_map.py); this script then moves the start up to the
+# house and notes the road spot on it, so a second run still searches from the road.
+for t in ps.get_editor_property("tags"):
+    if str(t).startswith("Road:"):
+        rx, ry, rz, ryaw = (float(v) for v in str(t)[5:].split(","))
+        s_loc, s_yaw = unreal.Vector(rx, ry, rz), ryaw
+road_tag = unreal.Name(f"Road:{s_loc.x:.1f},{s_loc.y:.1f},{s_loc.z:.1f},{s_yaw:.2f}")
 fwd = unreal.Vector(math.cos(math.radians(s_yaw)), math.sin(math.radians(s_yaw)), 0.0)
 side = unreal.Vector(-fwd.y, fwd.x, 0.0)
 # Turn it so the front door's outward side faces the start (the door is off the house's middle).
@@ -157,6 +170,7 @@ unreal.EditorLevelUtils.add_level_to_world_with_transform(world, HOUSE, unreal.L
 for a in unreal.EditorLevelLibrary.get_all_level_actors():
     if a is not None and a.get_class().get_name() == "ForestHouseEntrance":
         unreal.EditorLevelLibrary.destroy_actor(a)
+gz = None   # the start's ground, once moved
 entrance_cls = unreal.load_class(None, "/Script/SibeliusGame.ForestHouseEntrance")
 if door_loc and entrance_cls:
     door_w = loc + turn(unreal.Vector(door_loc.x, door_loc.y, door_floor), yaw)
@@ -168,6 +182,16 @@ if door_loc and entrance_cls:
     log.append(f"entrance at {at} (door {door_w})")
     lab = unreal.Vector(at.x + out_w.x / n * 300.0, at.y + out_w.y / n * 300.0, zstep + 120.0)
     log.append(f"LAB -LabAt={lab.x:.0f},{lab.y:.0f},{lab.z:.0f} -LabAim={math.degrees(math.atan2(-out_w.y, -out_w.x)):.0f},-5")
+    # The start: 20 m out from the door on the ground, facing the house.
+    start_xy = unreal.Vector(door_w.x + out_w.x / n * START_OUT, door_w.y + out_w.y / n * START_OUT, 0.0)
+    gz = ground_z(start_xy.x, start_xy.y)
+    face = math.degrees(math.atan2(-out_w.y, -out_w.x))
+    if gz is not None:
+        ps.set_actor_location_and_rotation(unreal.Vector(start_xy.x, start_xy.y, gz + 100.0),
+                                           unreal.Rotator(roll=0.0, pitch=0.0, yaw=face), False, True)
+        ps.set_editor_property("tags", [road_tag])
+        lane_from, lane_to = start_xy, unreal.Vector(door_w.x, door_w.y, 0.0)
+        log.append(f"start moved to {start_xy.x:.0f},{start_xy.y:.0f},{gz + 100.0:.0f} facing {face:.0f} (road start was {s_loc})")
 
 # 3. Clear the plants where it stands.
 corners = [spot + turn(unreal.Vector(half.x * fx + CLEAR_MARGIN * fx, half.y * fy + CLEAR_MARGIN * fy, 0.0), yaw)
@@ -177,6 +201,27 @@ bmax = unreal.Vector(max(c.x for c in corners), max(c.y for c in corners), groun
 box = unreal.Box(bmin, bmax)
 removed = 0
 tall_n = 0
+lane_n = 0
+if door_loc and gz is not None:
+    lane_u = unreal.Vector(lane_to.x - lane_from.x, lane_to.y - lane_from.y, 0.0)
+    lane_len = math.hypot(lane_u.x, lane_u.y) or 1.0
+    lane_box = unreal.Box(unreal.Vector(min(lane_from.x, lane_to.x) - 1500.0, min(lane_from.y, lane_to.y) - 1500.0, ground - 3000.0),
+                          unreal.Vector(max(lane_from.x, lane_to.x) + 1500.0, max(lane_from.y, lane_to.y) + 1500.0, ground + 6000.0))
+    box = unreal.Box(unreal.Vector(min(bmin.x, lane_box.min.x), min(bmin.y, lane_box.min.y), bmin.z),
+                     unreal.Vector(max(bmax.x, lane_box.max.x), max(bmax.y, lane_box.max.y), bmax.z))
+
+def in_view(p, h):
+    """In the lane from the start to the house and tall enough to hide it, or close round the start."""
+    if not (door_loc and gz is not None):
+        return False
+    dx, dy = p.x - lane_from.x, p.y - lane_from.y
+    if math.hypot(dx, dy) <= START_CLEAR and h >= START_TALL_CM:
+        return True
+    along = (dx * lane_u.x + dy * lane_u.y) / lane_len
+    across = abs(dx * lane_u.y - dy * lane_u.x) / lane_len
+    if along < -300.0 or along > lane_len:
+        return False
+    return h >= LANE_TALL_CM and across <= LANE_NEAR + (LANE_FAR - LANE_NEAR) * max(0.0, along) / lane_len
 for a in actors:
     if a is None or "L_ForestHouse" in a.get_path_name():
         continue   # gone with an old house level, or the house itself
@@ -205,10 +250,13 @@ for a in actors:
                 if (abs(local.x) <= half.x + m and abs(local.y) <= half.y + m) or on_step:
                     keep_out.append(i)
                     tall_n += 1 if tall else 0
+                elif in_view(p, mesh_h * t.scale3d.z):
+                    keep_out.append(i)
+                    lane_n += 1
             if keep_out:
                 comp.remove_instances(sorted(keep_out, reverse=True))
                 removed += len(keep_out)
-log.append(f"plants cleared: {removed} ({tall_n} trees and bushes)")
+log.append(f"plants cleared: {removed} ({tall_n} trees and bushes; {lane_n} between the start and the house)")
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 log.append("saved")
 open(OUT, "w", encoding="utf-8").write(chr(10).join(str(x) for x in log))
