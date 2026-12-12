@@ -222,6 +222,10 @@ void AWrestlingMat::BeginPlay()
 	Super::BeginPlay();
 	BuildMat();
 	PaintMat();
+	if (bScriptedMatch && !FParse::Param(FCommandLine::Get(), TEXT("WrestleClassic")))
+	{
+		BuildEclipse();
+	}
 	if (Sign && bScriptedMatch)
 	{
 		Sign->SetText(FText::FromString(TEXT("WRESTLING")));   // not COMING SOON any more (Walt, 2026-11-15)
@@ -250,6 +254,8 @@ void AWrestlingMat::BeginPlay()
 
 void AWrestlingMat::EndPlay(const EEndPlayReason::Type Reason)
 {
+	EndEclipseSlow();
+	EndFace();
 	ClearPair();
 	Super::EndPlay(Reason);
 }
@@ -512,6 +518,10 @@ bool AWrestlingMat::SpawnWrestler(int32 Slot, int32 Who)
 		return false;
 	}
 	USkeletalMeshComponent* Body = Wr.Body;
+	if (NightSky.IsValid())
+	{
+		FitEclipseKit(Body, Slot);
+	}
 
 	// Everything else rides along and touches nothing.
 	TArray<UPrimitiveComponent*> Parts;
@@ -522,6 +532,10 @@ bool AWrestlingMat::SpawnWrestler(int32 Slot, int32 Who)
 		{
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
+	}
+	if (NightSky.IsValid())
+	{
+		RimLit(Actor);
 	}
 
 	// Not a dancer: the dancers' five-second scan adopts any mesh that names a dance, and a dance
@@ -1749,6 +1763,10 @@ void AWrestlingMat::TickShow(float Dt)
 void AWrestlingMat::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (NightSky.IsValid())
+	{
+		TickEclipse(DeltaSeconds);
+	}
 	if (AutoStartIn > 0.0f)
 	{
 		AutoStartIn -= DeltaSeconds;
@@ -1811,7 +1829,8 @@ void AWrestlingMat::TickLabShots(float Dt)
 			LabShotEvery = Every;
 		}
 	}
-	if (LabShotEvery <= 0.0f || Phase == EPhase::Idle)
+	static const bool bDirectPlay = FParse::Param(FCommandLine::Get(), TEXT("WrestlePlay"));
+	if ((!bDirectPlay && LabShotEvery <= 0.0f) || Phase == EPhase::Idle)
 	{
 		return;
 	}
@@ -1824,13 +1843,32 @@ void AWrestlingMat::TickLabShots(float Dt)
 			PC->SetViewTargetWithBlend(*It, 0.0f);
 			break;
 		}
-		if (PC && PC->GetHUD())
+		if (!bDirectPlay && PC && PC->GetHUD())
 		{
 			PC->GetHUD()->bShowHUD = false;   // the pictures are of the match, not the screen
 		}
 		if (PC)
 		{
 			LabCam = Cast<ACameraActor>(PC->GetViewTarget());
+		}
+	}
+	if (bDirectPlay)
+	{
+		if (auto* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			if (!bPlayerBout && !bLabBoutDone)
+			{
+				if (auto* Hud = Cast<ASibeliusHUD>(PC->GetHUD()))
+				{
+					Hud->HoldCinematic(.15f);
+					Hud->ShowTablePanel(FString(), TEXT("Hold W to push     Tap W to break a pin"), .15f);
+				}
+			}
+			// Let the first-person rig reach its mark before leaving ringside.
+			if (bPlayerBout && BoutClock > 0.f && PC->GetViewTarget() == LabCam.Get() && PC->GetPawn())
+			{
+				PC->SetViewTarget(PC->GetPawn());
+			}
 		}
 	}
 	/* THE TRAILER'S CLOSE CAMERA (-WrestleCloseCam, Walt 2026-12-05: a video "featuring ... the
@@ -1853,13 +1891,26 @@ void AWrestlingMat::TickLabShots(float Dt)
 			LabCamAt = LabCam->GetActorLocation();
 			LabCamLook = Hips;
 		}
-		const bool bJoined = FVector::Dist(HandsA, HandsB) < 45.0;
-		const FVector Focus = bJoined ? FMath::Lerp(Hips + FVector(0.0, 0.0, 45.0), 0.5 * (HandsA + HandsB), 0.75) : Hips + FVector(0.0, 0.0, 30.0);
+		const bool bEclipse = NightSky.IsValid();
+		const bool bJoined = FVector::Dist(HandsA, HandsB) < 45.0 &&
+			(!bEclipse || (Play[0].Anim && Play[0].Anim->GetName().Contains(TEXT("TestOfStrength"))));
+		FVector Focus = bJoined ? FMath::Lerp(Hips + FVector(0.0, 0.0, 45.0), 0.5 * (HandsA + HandsB), 0.75) : Hips + FVector(0.0, 0.0, 30.0);
 		LabCamDist = FMath::FInterpTo(LabCamDist, bJoined ? 125.0f : 260.0f, Dt, 1.5f);
-		const FVector Want = Focus + Side * (LabCamSide * LabCamDist) + FVector(0.0, 0.0, bJoined ? 10.0 : 45.0);
+		FVector Want = Focus + Side * (LabCamSide * LabCamDist) + FVector(0.0, 0.0, bJoined ? 10.0 : 45.0);
+		if (bEclipse)
+		{
+			// Arc around the grip without reversing the camera when hips cross.
+			const FVector Track = (-NightAxis).RotateAngleAxis(21.*FMath::Sin(PhaseAge*.39f), FVector::UpVector);
+			Focus.Z -= bJoined ? 0. : 20.;
+			Want = Focus + Track * (LabCamDist + 24.) + FVector(0.,0.,bJoined ? -3. : 19.);
+		}
 		LabCamAt = FMath::VInterpTo(LabCamAt, Want, Dt, 2.5f);
 		LabCamLook = FMath::VInterpTo(LabCamLook, Focus, Dt, 4.0f);
 		LabCam->SetActorLocationAndRotation(LabCamAt, (LabCamLook - LabCamAt).Rotation());
+	}
+	if (LabShotEvery <= 0.f)
+	{
+		return;
 	}
 	LabShotIn -= Dt;
 	if (LabShotIn <= 0.0f)

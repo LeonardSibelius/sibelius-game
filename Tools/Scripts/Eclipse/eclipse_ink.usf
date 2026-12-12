@@ -1,0 +1,33 @@
+float2 p=OffsetCM.xy;
+float r=length(p);
+float a=atan2(p.y,p.x);
+float fw=clamp(fwidth(r),.25,2.);
+float3 brass=float3(.98,.48,.10);
+float3 opal=float3(.065,.71,.95);
+float g=saturate(Glory), l=saturate(-Glory);
+float3 live=lerp(float3(1.,.13,.025),opal,smoothstep(-.63,.63,Bearing.z));
+live=lerp(live,float3(1.,.04,.02),l);
+float gain=abs(Bearing.z);
+float3 light=0.;
+float trim=min(abs(r-348.),abs(r-53.));
+light+=brass*(1.-smoothstep(1.6,1.6+fw,trim))*.96;
+float inner=min(abs(r-333.),abs(r-61.));
+light+=brass*(1.-smoothstep(.28,.28+fw,inner))*.47;
+// Fine instrument ticks; every eighth is longer.
+float tick=abs(frac(a*30.55775+.5)-.5);
+float major=step(abs(frac(a*3.8197186+.5)-.5),.05);
+light+=brass*(1.-smoothstep(.03,.09,tick))*step(339.-major*5.,r)*step(r,344.)*.94;
+// Sixteen nested filigree petals fan out from the circular centre seal.
+float fold=abs(frac(a*2.546479+.5)-.5)*2.;
+float petal=abs(r-73.-(1.-sqrt(saturate(fold)))*202.);
+float outlineDist=min(petal,abs(petal-5.));
+light+=float3(.065,.22,.32)*exp(-outlineDist*1.1)*smoothstep(66.,82.,r);
+float rim=abs(r-358.);
+light+=live*(.14+.8*gain)*exp(-rim*.34);
+light+=live*exp(-abs(r-318.)*.37)*(.12+.9*pow(.5+.5*cos(a*6.-SecondsIn*1.7),12.));
+float ring=abs(r-ImpactAge*335.);
+light+=live*exp(-ring*.145)*saturate(1.-ImpactAge*.78)*1.9;
+// His three: the brass blazes and gold rays wheel out from the seal.
+light*=1.+1.3*g;
+light+=brass*g*pow(.5+.5*cos(a*16.+SecondsIn*.6),6.)*exp(-r*.006)*smoothstep(55.,90.,r)*1.4;
+return light;

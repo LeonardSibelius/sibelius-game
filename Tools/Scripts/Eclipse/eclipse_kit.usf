@@ -1,0 +1,13 @@
+// Tailored chevrons in the undeformed garment's coordinates.
+float x=abs(P.x);
+float z=P.z;
+float y=z-.36*x;
+float band=min(abs(y-122.),abs(y-84.));
+float3 dye=Team.rgb*(.70+.40*sin(y*.26)+.06*cos(y*9.));
+dye=lerp(dye,float3(.007,.012,.03),smoothstep(12.,14.,x)*.86);
+float trim=min(min(abs(band-.9),abs(band-2.)),abs(x-13.));
+float3 gold=float3(.98,.56,.15);
+float3 fabric=lerp(dye,gold,1.-smoothstep(.13,.26,trim));
+float badge=abs(length(float2(x,z-132.))-2.1);
+fabric=lerp(fabric,gold,1.-smoothstep(.18,.3,badge));
+return fabric*clamp(Albedo.g*4.,.42,1.42);

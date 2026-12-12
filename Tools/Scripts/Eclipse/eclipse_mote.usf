@@ -1,0 +1,4 @@
+// A mote of light: brightest where the sphere faces the eye, gone at its rim, so a one-centimetre
+// sphere reads as a soft point, and out of focus as a round orb. Colour and strength per instance.
+float f = saturate(dot(normalize(N), normalize(V)));
+return C * (f * f * f);

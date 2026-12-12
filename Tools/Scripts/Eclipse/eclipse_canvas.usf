@@ -1,0 +1,8 @@
+float2 p=OffsetCM.xy;
+float r=length(p);
+float a=atan2(p.y,p.x);
+float rings=sin(r*.24+sin(a*16.)*1.1);
+float weave=sin(p.x*3.14)*sin(p.y*3.14);
+float3 ink=lerp(float3(.007,.015,.046),float3(.023,.061,.10),.48+.28*cos(a*8.)+.24*rings);
+ink=lerp(ink,float3(.005,.008,.026),smoothstep(312.,346.,r));
+return ink*(.96+.04*weave);

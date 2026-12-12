@@ -28,6 +28,8 @@
 
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -110,11 +112,16 @@ void AWrestlingMat::BindWrestleKey()
 		bLabKeys = FParse::Param(FCommandLine::Get(), TEXT("WrestleKeys"));
 		bLabBout = bLabKeys || FParse::Param(FCommandLine::Get(), TEXT("WrestleMe"));
 	}
-	// The lab steps in by itself a few seconds into the match.
-	if (bLabBout && !bLabBoutDone && Phase == EPhase::Match && PhaseAge > 4.0f)
+	// Direct play starts at the same mark as the capture, with real input.
+	static const bool bDirectPlay = FParse::Param(FCommandLine::Get(), TEXT("WrestlePlay"));
+	if ((bLabBout || bDirectPlay) && !bLabBoutDone && Phase == EPhase::Match && PhaseAge > 4.0f)
 	{
 		bLabBoutDone = true;
 		BeginPlayerBout(0);
+		if (bDirectPlay && bPlayerBout && !bLabBout)
+		{
+			LockUpWins = 1; // Open with the hip throw, then alternate as usual.
+		}
 	}
 }
 
@@ -159,6 +166,10 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	BoutClock = 0.0f;
 	Balance = 0.0f;
 	HisPush = 0.0f;
+	if (Who == 0 || Who == 1)
+	{
+		BeginFace(W[Who].Actor);
+	}
 	FoeStamina = 1.0f;
 	FoeSurge = 0.0f;
 	FoeNextSurge = 2.0f;
@@ -227,6 +238,21 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	Takedowns = 0;
 	LockUpWins = 0;
 	bSelfHidden = false;
+	SelfBlockAge = 1.0f;
+	ThreeSign = 0.f;
+	GloryAge = 10.f;
+	if (NightSky.IsValid())
+	{
+		RimLit(Me);   // his arms in the lock-up keep their backlight
+	}
+	// The cut into first person dips through black: her hair resets for some frames as the bout
+	// starts (grey, then bald), and a hard cut showed it.
+	if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Cam->SetManualCameraFade(1.f, FLinearColor::Black, false);
+		BoutDipAge = 0.f;
+		BoutDipFrames = 0;
+	}
 	Difficulty = 1;
 	GConfig->GetInt(TEXT("SibeliusWrestle"), TEXT("Difficulty"), Difficulty, GGameUserSettingsIni);
 	int32 LabLevel = -1;
@@ -271,7 +297,7 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 		bSavedBlurOverride = Cam->PostProcessSettings.bOverride_MotionBlurAmount;
 		SavedBlur = Cam->PostProcessSettings.MotionBlurAmount;
 		Cam->PostProcessSettings.bOverride_MotionBlurAmount = true;
-		Cam->PostProcessSettings.MotionBlurAmount = 0.15f;
+		Cam->PostProcessSettings.MotionBlurAmount = NightSky.IsValid() ? 0.f : 0.15f;
 	}
 	if (bLabBout)
 	{
@@ -328,6 +354,23 @@ void AWrestlingMat::StartLockUp()
 
 void AWrestlingMat::TickPlayerBout(float Dt)
 {
+	TickFace(Dt);
+	if (BoutDipAge >= 0.f)
+	{
+		// Her pose jumps from mid-match to standing in one frame, which resets her hair, and it
+		// takes some frames (more on a fast machine) to come back: hold black for both a time and
+		// a count of frames.
+		BoutDipAge += Dt;
+		++BoutDipFrames;
+		if (BoutDipAge >= .4f && BoutDipFrames >= 14)
+		{
+			BoutDipAge = -1.f;
+			if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+			{
+				Cam->StartCameraFade(1.f, 0.f, .4f, FLinearColor::Black, false, false);
+			}
+		}
+	}
 	using namespace WrestleBoutDetail;
 	APlayerController* PC = nullptr;
 	ASibeliusGameCharacter* Me = Him(GetWorld(), PC);
@@ -578,6 +621,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		{
 			bBoutSaid = true;
 			CountText = BoutNow.Say;
+			EclipseCount(BoutNow.Say, BoutNow.bHolding);
 			if (Sign)
 			{
 				Sign->SetText(FText::FromString(CountText));
@@ -632,7 +676,15 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	{
 		if (!BoutPrompt.IsEmpty())
 		{
-			Hud->ShowInteractPrompt(BoutPrompt);
+			if (NightSky.IsValid())
+			{
+				Hud->HoldCinematic(.15f);
+				Hud->ShowTablePanel(FString(), BoutPrompt, .15f);
+			}
+			else
+			{
+				Hud->ShowInteractPrompt(BoutPrompt);
+			}
 			if (bLog && BoutNow.bEmbrace && FMath::Fmod(BoutClock, 1.0f) < Dt)
 			{
 				UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] on screen: %s"), *BoutPrompt);
@@ -660,7 +712,7 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	Jolt = FMath::FInterpTo(Jolt, 0.0f, Dt, 4.0f);
 	const float Strain = bLocked ? FMath::Abs(HisPush - FoeForce) : 0.0f;
 	FRotator Look = BoutLine.Rotation();
-	Look.Pitch = -10.0f - 3.0f * Balance + 3.5f * Jolt;
+	Look.Pitch = (NightSky.IsValid() ? -6.f : -10.f) - 3.0f * Balance + 3.5f * Jolt;
 	Look.Yaw += FMath::Sin(BoutClock * 3.1f) * 0.7f * Strain;
 	Look.Roll = bLocked ? FMath::Sin(BoutClock * 5.3f) * (0.5f + 2.0f * Strain) : 0.0f;
 	if (bMoves)
@@ -678,6 +730,12 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			}
 		}
 		FRotator OnHer = (Face.IsNearlyZero() ? ToHer : (Face * 0.65 + ToHer * 0.35).GetSafeNormal()).Rotation();
+		if (NightSky.IsValid() && BoutNow.bHolding && !BoutNow.bEmbrace)
+		{
+			// In the cover the head turns into his own shoulder. Follow her
+			// face instead, from the same eye position, through the count.
+			OnHer = (Hers->GetBoneLocation(TEXT("head")) + FVector(0.,0.,6.) - Cam->GetComponentLocation()).Rotation();
+		}
 		OnHer.Roll = 0.0f;
 		Look = FMath::RInterpTo(BoutLook, OnHer, Dt, 4.0f);
 		Look.Pitch = FMath::Clamp(static_cast<float>(Look.Pitch), -70.0f, 60.0f);
@@ -712,9 +770,58 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 	}
 	BoutLook = Look;
+	float SkyLift = 0.0f;
+	if (NightSky.IsValid() && Glory != 0.f)
+	{
+		// The three: his eyes go from her to the eclipse as it breaks into the diamond ring (his) or
+		// bleeds red (hers), and come back to her as she gets up (2026-12-11). Laid over the look,
+		// never fed back.
+		const float Lift = FMath::SmoothStep(0.25f, 1.1f, GloryAge) * (1.0f - FMath::SmoothStep(3.0f, 4.2f, GloryAge));
+		SkyLift = Lift;
+		if (Lift > 0.0f)
+		{
+			FRotator Sky = FQuat::Slerp(Look.Quaternion(), EclipseDir().Rotation().Quaternion(), Lift).Rotator();
+			Sky.Roll = 0.0f;
+			Look = Sky;
+		}
+	}
+	BoutSkyLift = SkyLift;   // the lens pulls focus to the sky with it
 	// Held in her embrace his view turns back to her face, and from his eyes his own shirt collar
 	// filled it: there, his own body is hidden from him (only from him) until she lets go.
-	const bool bHideSelf = bMoves && BoutNow.bEmbrace && !BoutNow.bHeAttacks;
+	bool bHideSelf = bMoves && ((BoutNow.bEmbrace && !BoutNow.bHeAttacks)
+		|| (NightSky.IsValid() && BoutNow.bHolding && !BoutNow.bEmbrace));
+	if (NightSky.IsValid() && bMoves && !bHideSelf)
+	{
+		// In a throw or getting up, bent over, his own shirt and knees filled the lens (2026-12-11).
+		// Hidden from his eyes only while some of him (chest, hips, thighs, calves, upper arms) is in the
+		// view; held hidden half a
+		// second, and shown again only once the view is well clear, so it never flickers.
+		float Nearest = 180.0f;
+		if (USkeletalMeshComponent* Body = Me->GetFirstPersonMesh())
+		{
+			const FVector Eye = Cam->GetComponentLocation();
+			const FVector View = Look.Vector();
+			for (const TCHAR* Bone : {TEXT("spine_03"), TEXT("pelvis"), TEXT("thigh_l"), TEXT("thigh_r"), TEXT("calf_l"), TEXT("calf_r"), TEXT("upperarm_l"), TEXT("upperarm_r")})
+			{
+				if (Body->GetBoneIndex(Bone) == INDEX_NONE)
+				{
+					continue;
+				}
+				const FVector To = Body->GetBoneLocation(Bone) - Eye;
+				if (To.SizeSquared() < FMath::Square(130.0))
+				{
+					const double Cos = FVector::DotProduct(View, To.GetSafeNormal());
+					Nearest = FMath::Min(Nearest, static_cast<float>(FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cos, -1.0, 1.0)))));
+				}
+			}
+		}
+		SelfBlockAge = (Nearest < (bSelfHidden ? 62.0f : 50.0f)) ? 0.0f : SelfBlockAge + Dt;
+		bHideSelf = SelfBlockAge < 0.5f;
+	}
+	if (SkyLift > 0.02f)
+	{
+		bHideSelf = true;   // looking up, his own shoulder rose into the eclipse
+	}
 	if (bHideSelf != bSelfHidden)
 	{
 		bSelfHidden = bHideSelf;
@@ -894,6 +1001,16 @@ void AWrestlingMat::EndPlayerBout()
 		PC->SetControlRotation(FRotator(Now.Pitch, Now.Yaw, 0.0));
 	}
 	bPlayerBout = false;
+	EndEclipseSlow();
+	EndFace();
+	if (BoutDipAge >= 0.f)
+	{
+		BoutDipAge = -1.f;
+		if (APlayerCameraManager* Cam = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			Cam->StopCameraFade();
+		}
+	}
 	BoutSteps.Reset();
 	Foe = -1;
 	BoutPrompt.Reset();
@@ -1058,6 +1175,7 @@ void AWrestlingMat::BreakFreeNow(bool bHeIsHeld)
 	KickOut = 0.0f;
 	BeginBoutStep();
 	CountText = Out.Say;
+	EclipseCount(Out.Say, false);
 	if (Sign)
 	{
 		Sign->SetText(FText::FromString(CountText));
@@ -1092,6 +1210,7 @@ void AWrestlingMat::KickOutNow(bool bHeIsUnder)
 	KickOut = 0.0f;
 	BeginBoutStep();
 	CountText = Out.Say;   // at once, not as the step ends
+	EclipseCount(Out.Say, false);
 	if (Sign)
 	{
 		Sign->SetText(FText::FromString(CountText));

@@ -67,6 +67,7 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 			GripWeight[Side] = FMath::FInterpConstantTo(GripWeight[Side], Owner->GripWant[Side], DeltaSeconds, 5.0f);
 			GripHand[Side] = Owner->GripHand[Side];
 		}
+		FaceCurves = Owner->FaceCurves;
 	}
 
 	virtual bool Evaluate(FPoseContext& Output) override
@@ -122,6 +123,11 @@ struct FWrestleProxy : public FAnimSingleNodeInstanceProxy
 		if (LookWeight > 0.01f)
 		{
 			Look(Pose, ToWorld.InverseTransformPosition(LookTarget), LookWeight);
+		}
+		// Her face's controls ride on the body's pose: the face rig copies the body's curves.
+		for (const TPair<FName, float>& Curve : FaceCurves)
+		{
+			Output.Curve.Set(Curve.Key, Curve.Value);
 		}
 		return true;
 	}
@@ -381,6 +387,7 @@ private:
 	FGripHand GripHand[2];
 	float Bend[2][4][2] = {};
 	float DeltaT = 0.016f;
+	TMap<FName, float> FaceCurves;
 	int32 FingerAt[2][5][3] = {};   // compact pose indices, INDEX_NONE where the skeleton lacks the bone
 	float GripWeight[2] = { 0.0f, 0.0f };
 

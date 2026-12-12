@@ -1341,6 +1341,12 @@ void AWrestlingMat::TickMatch(float Dt)
 	PhaseAge += Dt;
 	StepAge += Dt;
 	BindWrestleKey();   // [X]: he wrestles her himself (WrestleBout.cpp)
+	if (Phase != EPhase::Match)
+	{
+		// Direct entry just started a player bout. An extra spectator step
+		// here could replace the opponent's ready pose with a headlock.
+		return;
+	}
 	for (int32 Who = 0; Who < 3; ++Who)
 	{
 		if (MatchBody(Who))

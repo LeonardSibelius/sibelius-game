@@ -276,6 +276,61 @@ private:
 
 	void BuildMat();
 	void PaintMat();
+	void BuildEclipse();
+	void TickEclipse(float Dt);
+	void AimEclipse(FVector Forward);
+	void FitEclipseKit(USkeletalMeshComponent* Body, int32 Slot);
+	// Her face in his bout (WrestleFace.cpp): effort, pain and joy from the struggle, breath, blinks.
+	void BeginFace(AActor* Who);
+	void EndFace();
+	void TickFace(float Dt);
+	TWeakObjectPtr<USkeletalMeshComponent> FaceMesh;
+	float FaceEffort = 0.f, FacePain = 0.f, FaceJoy = 0.f;
+	float FaceBlinkIn = 2.f, FaceBlinkAge = 1.f, FaceBreath = 0.f, FaceHard = 0.f, FaceLastFall = 0.f;
+	int32 FaceHead = INDEX_NONE;
+	float FaceSweat = 0.f, FaceSweatShown = -1.f;
+	float FaceGather = 0.f;                  // her tell before a surge, 0..1
+	void ShowSweat(float Wet);
+	FVector FaceFwd = FVector::ZeroVector, FaceUp = FVector::ZeroVector;   // her face's forward and up, head space
+	float FaceGaze = 0.f, FaceGlanceIn = 1.f, FaceGlanceAge = 1.f;
+	FVector2D FaceGlance = FVector2D::ZeroVector;
+	void RimLit(AActor* Who);   // the arena's two backlights (light channel 2) reach skin and clothes, not hair
+	TWeakObjectPtr<class UMaterialInstanceDynamic> NightSky;
+	TWeakObjectPtr<class UMaterialInstanceDynamic> NightCanvas;
+	TWeakObjectPtr<class UPostProcessComponent> RingGrade;
+	TWeakObjectPtr<UStaticMeshComponent> RingSky;
+	TWeakObjectPtr<class UInstancedStaticMeshComponent> Motes;   // the glowing dust
+	TArray<FVector4f> MoteState, MoteKind;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> Beams;   // the searchlights
+	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> BeamLooks;
+	FVector NightAxis = FVector::ZeroVector;
+	float ImpactAge = 10.f;
+	float NightLead = 0.f;
+	float LastLowHip = 0.f;
+	bool bNightPlayer = false;
+	// Big moments (2026-12-11): a beat ripples the mat and flares the sky; in his own bout time
+	// slows (Depth, held Hold real seconds, eased back over Ease); Glory is the eclipse's answer to
+	// the fall: +1 his three (the diamond ring), -1 hers (the corona goes red). It fades by itself.
+	void EclipseMoment(float Depth, float HoldSec, float EaseSec, float GloryKick = 0.f);
+	void EclipseCount(const FString& Say, bool bHisPin);
+	void EndEclipseSlow();
+	float SlowAge = 10.f;
+	float SlowDepth = 1.f;
+	float SlowHold = 0.f;
+	float SlowEase = 0.f;
+	bool bSlowing = false;
+	float Glory = 0.f;
+	float GloryAge = 10.f;                   // seconds since the last three
+	float LampBase[3] = {0.f, 0.f, 0.f};      // the lamps' resting intensity, flashed on impacts
+	bool bLampFlash = false;
+	FLinearColor LampTint[3];   // the lamps' own colours, for the wash at the three
+	bool bLampWash = false, bLampBreath = false;
+	float BoutSkyLift = 0.f;                 // how far his eyes are lifted to the eclipse
+	float LensFocus = 0.f;                   // the lens's focus distance in cm; 0 = not focusing
+	int32 BoutDipFrames = 0;
+	float BoutDipAge = -1.f;                 // the dip to black into first person; <0 once done
+	float ThreeSign = 0.f;                   // +1 the last three was his, -1 hers
+	FVector EclipseDir() const;              // from the mat to the eclipsed sun
 
 	bool SpawnPair();
 	bool SpawnWrestler(int32 Slot, int32 Who);
@@ -523,6 +578,7 @@ private:
 	float SavedNearClip = 10.0f;
 	FVector HisFaceAxis = FVector(0.0, 1.0, 0.0);   // which way his face points, in his head bone's axes
 	bool bSelfHidden = false;                       // his body hidden from his own eyes (held in her embrace)
+	float SelfBlockAge = 1.0f;                      // seconds since his own body last blocked his view
 	float SavedBlur = 0.5f;
 	FString BoutPrompt;
 	TArray<FStep> Steps;

@@ -1,0 +1,9 @@
+// A searchlight beam. Axis is its direction from the foot, Len its length in cm. Bright at
+// the foot and fading up its length, soft at its silhouette (where the eye grazes the cone), soft
+// where it meets the dome or a body (Fade), and gone near the eye so it never washes the lens.
+float t = saturate(dot(P - Foot, Axis) / max(Len, 1.0));
+float along = pow(1.0 - t, 1.6) * smoothstep(0.0, 0.04, t);
+float edge = abs(dot(normalize(N), normalize(V)));
+edge = edge * edge;
+float eyeFade = saturate((D - 120.0) / 380.0);
+return C * (along * edge * eyeFade * Fade);

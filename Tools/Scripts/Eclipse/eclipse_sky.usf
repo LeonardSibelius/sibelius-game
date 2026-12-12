@@ -1,0 +1,111 @@
+// A seamless night panorama. The camera moves inside a small sky shell so
+// the ridges have parallax. All distances below are slopes, not screen UVs.
+struct Night {
+    float rnd(float2 p) {
+        float3 s = frac(p.xyx * float3(.1031, .1030, .0973));
+        s += dot(s, s.yzx + 33.33);
+        return frac((s.x+s.y)*s.z);
+    }
+    float noise(float2 p) {
+        float2 i = floor(p), f = frac(p);
+        f = f*f*(3.-2.*f);
+        return lerp(lerp(rnd(i),rnd(i+float2(1,0)),f.x),
+                    lerp(rnd(i+float2(0,1)),rnd(i+1.),f.x),f.y);
+    }
+    float ridge(float2 p) {
+        float h=0., a=.60;
+        [unroll] for(int i=0; i<5; ++i) {
+            h += a * abs(noise(p)-.5);
+            p = mul(float2x2(1.74,1.18,-1.18,1.74),p) + 1.9;
+            a *= .48;
+        }
+        return h;
+    }
+};
+Night n;
+float3 d=normalize(OffsetCM.xyz);
+float2 f=normalize(Bearing.xy), r=float2(-f.y,f.x);
+float3 v=float3(dot(d.xy,r),d.z,dot(d.xy,f));
+float a=atan2(v.x,v.z);
+float t=SecondsIn;
+float h=v.y;
+float2 dir=normalize(v.xz+float2(0.,.00001));
+float heat=saturate(abs(Bearing.z));
+float flash=exp(-ImpactAge*3.);
+// Glory: +1 his three (the diamond ring), -1 hers (the corona bleeds red); fades by itself.
+float g=saturate(Glory), l=saturate(-Glory);
+float3 gold=lerp(float3(1.,.41,.085),float3(1.,.05,.03),l);
+float3 blue=float3(.05,.59,1.);
+float3 side=lerp(float3(1.,.15,.055),float3(.05,.94,1.),smoothstep(-.7,.7,Bearing.z));
+float haze=exp(-abs(h+.005)*5.2);
+float3 sky=lerp(float3(.004,.008,.035),float3(.125,.135,.39),haze);
+float2 neb=dir*3.7+float2(h*2.,h*.7+t*.019);
+float clouds=n.noise(neb)*.56+n.noise(neb*2.7)*.28+n.noise(neb*6.4)*.16;
+sky+=float3(.080,.042,.17)*pow(saturate(clouds*1.45),3.)*saturate(1.3-h);
+// Curtains of aurora, sheared along their length and carried round the bowl.
+float wave=.22+.078*sin(a*4.+t*.23)+.06*sin(a*7.-t*.16);
+float u=h-wave;
+float w=a+.32*h+sin(h*5.+t*.3)*.03;
+float2 q=float2(cos(w),sin(w));
+float bands=n.noise(q*15.+t*.15)*.49+n.noise(q*64.-t*.34)*.32+.19*n.noise(q*190.+t*.23);
+float ribbon=smoothstep(-.04,.028,u)*exp(-max(0.,u)*6.)*(.12+bands*bands*1.8)*(1.+1.6*g+.8*l);
+float3 aur=lerp(float3(.018,.32,.44),float3(.16,.032,.32),smoothstep(-.75,.95,sin(a*3.+h*6.+t*.22)));
+aur=lerp(aur,float3(.5,.36,.1),g*.6);
+aur=lerp(aur,float3(.45,.02,.05),l*.7);
+sky += aur*ribbon;
+// Stars, in angular cells. Fade before the top pole.
+[unroll] for (int k=0;k<2;k++) {
+    float2 st=float2(a*0.15915494,asin(clamp(h,-.9999,.9999))*.15915494)*(k==0?300.:120.);
+    float2 cell=floor(st);
+    float seed=n.rnd(cell+9.36);
+    float2 e=(frac(st)-.16-.68*float2(n.rnd(cell),n.rnd(cell+46.)));
+    float spark=exp2(-dot(e,e)*(k==0?690.:1500.));
+    float flicker=.74+.26*sin(seed*260.+t*(.65+seed));
+    sky+=lerp(float3(.43,.73,1.),float3(1.,.72,.39),n.rnd(cell-22.))
+        *spark*step(.75,seed)*flicker*(k==0?1.3:2.1)*(1.-smoothstep(.74,.995,h));
+}
+// The eclipsed sun and its corona are well off the centre line of the grip.
+float3 axis=normalize(float3(-.625,.245,1.));
+float3 east=normalize(cross(float3(0,1,0),axis));
+float2 sun=float2(dot(v,east),dot(v,cross(axis,east)));
+float rad=length(sun);
+float da=atan2(sun.y,sun.x);
+float dist=rad-.155;
+float nearSun=saturate(dot(v,axis)*4.);
+float flare=.48+.52*pow(saturate(.5+.5*cos(da+2.+.13*sin(t*.2))),8.);
+float ray=.63+.37*n.noise(float2(da*18.,t*.52-rad*26.));
+sky+=gold*nearSun*(.47*exp(-rad*4.5)+.95*exp(-abs(dist)*21.)*ray)*(1.+2.2*g+.6*l);
+sky=lerp(sky,float3(.009,.008,.026)+gold*.045*exp(-abs(dist)*45.),nearSun*(1.-smoothstep(-.002,0.,dist)));
+sky+=nearSun*gold*flare*(8.*exp(-abs(dist)*380.)+2.3*ray*exp(-abs(dist)*85.))*(1.+1.5*g);
+// The diamond ring: one point of the sun breaks past the moon's edge, with its cross of light.
+float2 dp=sun-.155*float2(cos(.75),sin(.75));
+float dd=length(dp);
+float3 white=float3(1.,.94,.82);
+sky+=g*nearSun*white*(1.6*exp(-dd*24.)+9.*exp(-dd*160.)+30.*exp(-dd*900.));
+sky+=g*nearSun*white*1.8*(exp(-abs(dp.y)*700.)*exp(-abs(dp.x)*7.)+exp(-abs(dp.x)*700.)*exp(-abs(dp.y)*10.));
+sky+=nearSun*gold*.68*(exp(-abs(dist-.036)*720.)+exp(-abs(dist-.045)*780.)*step(.53,frac(da*30.56+t*.05)));
+// Distant, middle and near folded mountain silhouettes.
+float edge=.5*fwidth(h)+.001;
+[unroll] for(int j=0;j<3;++j) {
+    float2 land=dir*(4.+j*3.2)+float2(4.12,1.2)*j;
+    float y=.006-.056*j+(.33-.045*j)*n.ridge(land)+.02*sin(a*9.+j);
+    float3 m=lerp(float3(.065,.073,.195),float3(.002,.006,.023),j*.5);
+    m+=float3(.035,.027,.094)*exp(-abs(h-(y-.16))*12.)*(2.-j);
+    m+=gold*.075*nearSun*exp(-rad*4.)*(2.-j);
+    float2 folds=land*14.+h*float2(36.,-59.);
+    float cliff=abs(n.noise(folds)+.44*n.noise(folds*3.)-.72);
+    float snow=exp(-max(0.,y-h)*26.)*smoothstep(.09,.46,cliff);
+    m+=lerp(float3(.09,.16,.32),gold*.52,nearSun*exp(-rad*2.))*snow*(.63-.22*j);
+    m+=float3(.055,.085,.21)*exp(-abs(h+.04*j)*18.)*clouds;
+    sky=lerp(sky,m,1.-smoothstep(-edge,edge,h-y));
+}
+// The city across the lake: tiny warm windows and broken vertical reflections.
+float2 city=float2(a*370.,abs(h+.086)*290.);
+float window=n.rnd(floor(city));
+float lit=step(.84,window)*step(abs(h+.086),.012+.043*n.noise(dir*84.));
+sky+=gold*lit*(.7+1.6*window)*exp(-abs(h+.086)*45.)*smoothstep(.1,.4,frac(city.x));
+float lake=saturate((-h-.088)*19.);
+float glints=n.noise(float2(a*12.+t*.085,h*340.+t*.55));
+sky=lerp(sky,float3(.004,.012,.04)+(.055+.19*glints)*blue*exp(-abs(h+.088)*12.)
+         +gold*pow(glints,5.)*exp(-abs(a+.45)*8.),lake);
+return sky + (flash*.31+heat*.065)*side*haze + g*.08*gold*haze;

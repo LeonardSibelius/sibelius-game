@@ -144,6 +144,11 @@ public:
 	/** True once the clip hands have been measured at least once. */
 	bool HasClipHands() const { return bClipHands; }
 
+	/** Her face (2026-12-11): MetaHuman controls (CTRL_expressions_*) set on the body's pose. The
+	    face's own rig copies the body's curves and turns them into a real expression. */
+	void SetFaceCurve(FName Curve, float Value) { FaceCurves.Add(Curve, Value); }
+	void ClearFaceCurves() { FaceCurves.Reset(); }
+
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 
@@ -159,6 +164,7 @@ private:
 	float AimWant[2] = { 0.0f, 0.0f };
 	float GripWant[2] = { 0.0f, 0.0f };
 	FGripHand GripHand[2];
+	TMap<FName, float> FaceCurves;
 
 	friend struct FWrestleProxy;
 };

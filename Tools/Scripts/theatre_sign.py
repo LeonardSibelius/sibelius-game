@@ -160,9 +160,42 @@ def _place(eas, mesh, at, yaw, label):
     return a
 
 
+def clear_exterior_bill(log):
+    """Remove the kit's film listings from the theatre copy, leaving the light boxes blank."""
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    titles, posters, prints = [], [], []
+    for actor in eas.get_all_level_actors():
+        if not isinstance(actor, unreal.StaticMeshActor):
+            continue
+        mesh = actor.static_mesh_component.static_mesh
+        if not mesh:
+            continue
+        name = mesh.get_name()
+        # Local to L_ForestTheatre. The same alphabet spells CONCESSIONS inside,
+        # and the lobby and upstairs rooms share the facade's poster mesh.
+        if name.startswith("SM_Letters_Theatre_Sign_NN_01"):
+            p, _ = actor.get_actor_bounds(False)
+            if -1350 < p.y < -1100 and 340 < p.z < 410:
+                titles.append(actor)
+        elif name == "SM_Movie_Poster_Marquee_NN_01a":
+            p, _ = actor.get_actor_bounds(False)
+            if abs(p.y + 1107) < 3 and abs(p.z - 244) < 3:
+                posters.append(actor)
+        elif name == "Plane":
+            # The four prints float separately in front of the four cases.
+            p, _ = actor.get_actor_bounds(False)
+            if abs(p.y + 1112) < 3 and any(abs(p.x - x) < 3 for x in (-580, -446, 235, 369)):
+                prints.append(actor)
+    for actor in titles + posters + prints:
+        if not eas.destroy_actor(actor):
+            raise RuntimeError(f"Could not remove {actor.get_actor_label()}")
+    log.append(f"exterior: removed {len(titles)} title letters, {len(posters)} cases, {len(prints)} prints")
+
+
 def rebrand(log):
     """SIBELIUS letters in, SCORPIO letters and the oval panels out, in the loaded theatre level."""
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    clear_exterior_bill(log)
     glow, edge = _material(GLOW, True), _material(EDGE, False)
     marquee = _marquee_without_ovals(log)
     letters = 0

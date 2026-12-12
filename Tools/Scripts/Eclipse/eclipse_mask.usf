@@ -1,0 +1,5 @@
+float3 c=Albedo.rgb;
+float neutral=abs(c.r-c.b)/max(.001,c.r+c.b);
+float cloth=1.-smoothstep(.085,.19,neutral);
+float body=step(69.,P.z)*step(P.z,160.)*step(length(P.xy),30.);
+return (cloth * body * smoothstep(.008,.04,c.b)).xxx;
