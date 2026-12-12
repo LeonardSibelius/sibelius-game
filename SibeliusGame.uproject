@@ -53,6 +53,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "D3D12VideoDecodersElectra",
+			"Enabled": true
+		},
+		{
 			"Name": "MovieRenderPipeline",
 			"Enabled": true
 		},

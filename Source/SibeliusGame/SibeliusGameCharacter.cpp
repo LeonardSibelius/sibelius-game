@@ -34,6 +34,7 @@
 #include "Kismet/GameplayStatics.h"     // O-to-office: OpenLevel
 #include "Engine/World.h"               // GetMapName for the wander-world check
 #include "TravelTransitionSubsystem.h"  // O-to-office travels through the transition cover
+#include "ForestCinema.h"
 #include "ForestHouseEntrance.h"        // the forest every story returns to (Home)
 #include "CathedralDoor.h"                // the attic door's travel rule, for the [Go] button
 #include "BranchSubsystem.h"
@@ -338,6 +339,16 @@ void ASibeliusGameCharacter::ScheduleOpeningTicket()
 
 void ASibeliusGameCharacter::DeliverOpeningTicket()
 {
+	// Keep the first assignment and its voice-over until after a screening.
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (Cast<AForestCinema>(PC->GetViewTarget()))
+		{
+			GetWorldTimerManager().SetTimer(OpeningTicketTimer, this,
+				&ASibeliusGameCharacter::DeliverOpeningTicket, 2.f, false);
+			return;
+		}
+	}
 	if (UMrsHallSubsystem* Hall = UMrsHallSubsystem::Get(this))
 	{
 		Hall->Say(TEXT("Ticket"));
