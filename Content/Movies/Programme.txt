@@ -1,0 +1,4 @@
+# One film per line, in display order. The first available film is on the street posters.
+# Filename without extension | Display title | Running time
+The-Far-Shore | The Far Shore | 3 MIN
+Right-of-Way | Right of Way | 3 MIN

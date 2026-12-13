@@ -19,6 +19,7 @@ class UForestCinemaSubsystem : public UWorldSubsystem
 public:
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 	virtual void Deinitialize() override;
+	static bool IsBrowsing(const UWorld* World);
 protected:
 	virtual bool DoesSupportWorldType(EWorldType::Type Type) const override;
 private:
@@ -35,10 +36,25 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	bool IsBrowsing() const { return bInRoom && !bShowing; }
 
 private:
 	UWidgetComponent* MakeDisplay(FVector Offset, float Width);
-	void ShowBill();
+	struct FMovieEntry
+	{
+		FString Stem;
+		FString Title;
+		FString Runtime;
+	};
+	TArray<FMovieEntry> Programme;
+	int32 Selected = 0;
+	int32 LoadedPage = INDEX_NONE;
+	void LoadProgramme();
+	void LoadPoster(int32 Index, FSlateBrush& Brush);
+	void ShowMenu();
+	void PreviousMovie();
+	void NextMovie();
+	void ChangeSelection(int32 Step);
 	void ProjectorTimeout();
 	void ToggleFilm();
 	void ToggleFullscreen();
@@ -51,6 +67,7 @@ private:
 	UPROPERTY() TObjectPtr<UMediaTexture> Film;
 	UPROPERTY() TObjectPtr<UWidgetComponent> Screen;
 	UPROPERTY() FSlateBrush Still;
+	UPROPERTY() FSlateBrush PageArt[2];
 	UPROPERTY() FSlateBrush Projection;
 	TWeakObjectPtr<APlayerController> Viewer;
 	TWeakObjectPtr<AActor> PreviousView;

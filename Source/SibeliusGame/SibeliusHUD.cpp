@@ -1,6 +1,7 @@
 // SibeliusHUD.cpp — center reticle + developer overlay (SIB-39).
 
 #include "SibeliusHUD.h"
+#include "ForestCinema.h"
 #include "ForestHouseEntrance.h"   // the forest: its goal line, no [O]
 #include "ChallengeTypes.h"                   // the agents' challenges: a banner when a tier falls
 #include "ProteinMachine.h"
@@ -154,7 +155,7 @@ void ASibeliusHUD::DrawHUD()
 		return;
 	}
 
-	DrawCrosshair();
+	if (!UForestCinemaSubsystem::IsBrowsing(GetWorld())) DrawCrosshair();
 	DrawBackToOfficeHint();   // independent of the dev overlay toggle — a player affordance
 	DrawMachineHint();        // "[E] play the machine" — the plinth needs to say it does something
 	DrawPlayerLayer();        // FUN-7: sauce count + ceremony banner, always on
@@ -471,7 +472,8 @@ void ASibeliusHUD::DrawToasts()
 	Toasts.RemoveAll([Now](const FHudToast& T) { return Now >= T.Until; });
 
 	const float Scale = OverlayTextScale * 1.5f;
-	float Y = Canvas->ClipY * 0.76f;   // between the machine hint (0.66) and the memoir (0.88)
+	// Keep early forest hints clear of the programme and its controls in the auditorium.
+	float Y = Canvas->ClipY * (UForestCinemaSubsystem::IsBrowsing(GetWorld()) ? .12f : .76f);
 
 	for (const FHudToast& T : Toasts)
 	{
