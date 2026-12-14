@@ -3,6 +3,7 @@
 #include "SibeliusHUD.h"
 #include "ForestCinema.h"
 #include "ForestHouseEntrance.h"   // the forest: its goal line, no [O]
+#include "Waterfront.h"            // the opening pier: Isla, the golden key, the way west
 #include "ChallengeTypes.h"                   // the agents' challenges: a banner when a tier falls
 #include "ProteinMachine.h"
 #include "Engine/Canvas.h"
@@ -162,6 +163,7 @@ void ASibeliusHUD::DrawHUD()
 	DrawObjective();          // APPEAL-2: the one guided goal, top-center
 	DrawBranchLayer();        // Test-Drive marker + discoverability hint (Shipping-safe)
 	DrawPresenceLine();       // The Presence's subtitle channel
+	DrawSpeech();             // someone talking to him: Isla on the pier
 	DrawWorldName();          // APPEAL extra: which world am I in
 	DrawInteractPrompt();     // "[E] ..." — was a screen debug message, invisible in Shipping
 	DrawToasts();             // pickups, refusals, chapter ends — likewise
@@ -369,6 +371,85 @@ void ASibeliusHUD::ShowPresenceLine(const FString& Text, float Seconds)
 {
 	PresenceText = Text;
 	PresenceUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0;
+}
+
+void ASibeliusHUD::ShowSpeech(const FString& Speaker, const FString& Text, float Seconds)
+{
+	SpeechWho = Speaker;
+	SpeechText = Text;
+	SpeechUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0;
+}
+
+void ASibeliusHUD::Speech(const UObject* WorldContext, const FString& Speaker, const FString& Text, float Seconds)
+{
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (ASibeliusHUD* Hud = PC ? Cast<ASibeliusHUD>(PC->GetHUD()) : nullptr)
+	{
+		Hud->ShowSpeech(Speaker, Text, Seconds);
+	}
+}
+
+void ASibeliusHUD::DrawSpeech()
+{
+	if (!Canvas || SpeechText.IsEmpty()) { return; }
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now >= SpeechUntil) { return; }
+
+	// Lower third, wrapped to about two thirds of the screen: her lines are sentences, not the
+	// Presence's few words, and one long line runs off both edges. Sized to the screen's height so
+	// it reads the same at 720p and 4K. Fades in the final half second.
+	const float Alpha = static_cast<float>(FMath::Clamp((SpeechUntil - Now) * 2.0, 0.0, 1.0));
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	const float Scale = FMath::Max(1.5f, Canvas->ClipY / 1080.0f * 3.3f);
+	const float MaxW = Canvas->ClipX * 0.64f;
+
+	TArray<FString> Words, Lines;
+	SpeechText.ParseIntoArrayWS(Words);
+	FString Line;
+	for (const FString& Word : Words)
+	{
+		const FString Try = Line.IsEmpty() ? Word : Line + TEXT(" ") + Word;
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(Try, TW, TH, Font, Scale);
+		if (TW > MaxW && !Line.IsEmpty())
+		{
+			Lines.Add(Line);
+			Line = Word;
+		}
+		else
+		{
+			Line = Try;
+		}
+	}
+	if (!Line.IsEmpty()) { Lines.Add(Line); }
+
+	float LineH = 0.f, WidestW = 0.f, NameW = 0.f, NameH = 0.f;
+	for (const FString& L : Lines)
+	{
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(L, TW, TH, Font, Scale);
+		WidestW = FMath::Max(WidestW, TW);
+		LineH = FMath::Max(LineH, TH);
+	}
+	const float NameScale = Scale * 0.8f;
+	GetTextSize(SpeechWho, NameW, NameH, Font, NameScale);
+	const float Gap = LineH * 0.15f;
+	const float BlockH = NameH + Gap * 2.f + Lines.Num() * LineH;
+	const float Top = Canvas->ClipY * 0.755f;   // under the [E] prompt, which sits just below the middle
+	const float PadX = LineH * 0.9f, PadY = LineH * 0.4f;
+	const float BlockW = FMath::Max(WidestW, NameW);
+	DrawRect(FLinearColor(0.01f, 0.01f, 0.02f, 0.62f * Alpha),
+		(Canvas->ClipX - BlockW) * 0.5f - PadX, Top - PadY, BlockW + PadX * 2.f, BlockH + PadY * 2.f);
+	DrawText(SpeechWho, FLinearColor(1.0f, 0.78f, 0.32f, Alpha), (Canvas->ClipX - NameW) * 0.5f, Top, Font, NameScale);
+	float Y = Top + NameH + Gap * 2.f;
+	for (const FString& L : Lines)
+	{
+		float TW = 0.f, TH = 0.f;
+		GetTextSize(L, TW, TH, Font, Scale);
+		DrawText(L, FLinearColor(1.0f, 0.97f, 0.92f, Alpha), (Canvas->ClipX - TW) * 0.5f, Y, Font, Scale);
+		Y += LineH;
+	}
 }
 
 /* ================= SHIPPING-SAFE PLAYER MESSAGING =================
@@ -599,12 +680,23 @@ void ASibeliusHUD::DrawPlayerLayer()
 		const float HintScale = OverlayTextScale * 0.7f;
 		GetTextSize(MenuHint, HintW, HintH, nullptr, HintScale);
 
+		// The golden key Isla gives on the pier, carried to the hotel on Grok (Walt, 2026-12-13):
+		// in gold under the count, the whole game long, so it is never forgotten.
+		const bool bKey = Progression->HasClaimedGrant(SibeliusWaterfront::GoldenKeyGrant);
+		const FString KeyLine = TEXT("GOLDEN KEY");
+		const float KeyScale = OverlayTextScale * 0.85f;
+		float KeyW = 0.0f, KeyH = 0.0f;
+		if (bKey)
+		{
+			GetTextSize(KeyLine, KeyW, KeyH, nullptr, KeyScale);
+		}
+
 		const float SauceY = 24.0f;
 		const float LineGap = 4.0f;
 		const float MenuY = SauceY + H + LineGap;
 		const float BlockRight = Canvas->ClipX - 24.0f;
-		const float BlockW = FMath::Max(W, HintW);
-		const float BlockH = H + LineGap + HintH;
+		const float BlockW = FMath::Max3(W, HintW, KeyW);
+		const float BlockH = H + LineGap + HintH + (bKey ? LineGap + KeyH : 0.0f);
 		const float BlockX = BlockRight - BlockW;
 		DrawRect(ChipBack,
 			BlockX - ChipPadX, SauceY - ChipPadY, BlockW + ChipPadX * 2.0f, BlockH + ChipPadY * 2.0f);
@@ -613,6 +705,11 @@ void ASibeliusHUD::DrawPlayerLayer()
 		DrawText(SauceLine, FLinearColor(0.4f, 1.0f, 0.5f, 0.95f), SauceX, SauceY, nullptr, OverlayTextScale);
 		DrawText(MenuHint, FLinearColor(0.85f, 0.85f, 0.85f, 0.9f),
 			BlockRight - HintW, MenuY, nullptr, HintScale);
+		if (bKey)
+		{
+			DrawText(KeyLine, FLinearColor(1.0f, 0.78f, 0.25f, 0.95f),
+				BlockRight - KeyW, MenuY + HintH + LineGap, nullptr, KeyScale);
+		}
 
 		// The +N/-N delta floats under the hint, then fades.
 		if (Now < SauceFlashUntil && LastSauceDelta != 0)
@@ -624,7 +721,7 @@ void ASibeliusHUD::DrawPlayerLayer()
 				: FLinearColor(1.0f, 0.55f, 0.3f, Alpha);
 			float DeltaW = 0.0f, DeltaH = 0.0f;
 			GetTextSize(DeltaLine, DeltaW, DeltaH, nullptr, OverlayTextScale);
-			const float DeltaY = MenuY + HintH + 8.0f;
+			const float DeltaY = MenuY + HintH + (bKey ? LineGap + KeyH : 0.0f) + 8.0f;
 			const float DeltaX = BlockRight - DeltaW;
 			DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f * Alpha),
 				DeltaX - ChipPadX, DeltaY - ChipPadY, DeltaW + ChipPadX * 2.0f, DeltaH + ChipPadY * 2.0f);
@@ -876,7 +973,15 @@ FString ASibeliusHUD::ComputeObjective() const
 	// The forest (Walt, 2026-12-10: the game starts there): the one next thing is the house.
 	if (AForestHouseEntrance::IsForest(W))
 	{
-		return TEXT("Find the house in the woods. [E] at its front door goes inside.");
+		return TEXT("Follow the path to the house. [E] at its door goes inside.");
+	}
+
+	// The waterfront (Walt, 2026-12-13: the game begins there): Isla first, then the way west.
+	if (SibeliusWaterfront::IsWaterfront(W))
+	{
+		return Progression->HasClaimedGrant(SibeliusWaterfront::GoldenKeyGrant)
+			? TEXT("Go west along the promenade to the forest path.")
+			: TEXT("Isla is waiting for you on the pier. [E] to talk to her.");
 	}
 
 	// 0) A refuser wave overrides everything — teach the fight under pressure.
@@ -1193,7 +1298,7 @@ void ASibeliusHUD::DrawBackToOfficeHint()
 	}
 
 	const ASibeliusGameCharacter* PlayerChar = Cast<ASibeliusGameCharacter>(GetOwningPawn());
-	if (!PlayerChar || !PlayerChar->IsAwayFromOffice() || AForestHouseEntrance::IsForest(GetWorld()))
+	if (!PlayerChar || !PlayerChar->IsAwayFromOffice() || AForestHouseEntrance::IsForest(GetWorld()) || SibeliusWaterfront::IsWaterfront(GetWorld()))
 	{
 		return;   // (the forest's way in is the house)
 	}

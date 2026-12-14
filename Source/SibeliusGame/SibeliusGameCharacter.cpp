@@ -36,6 +36,7 @@
 #include "TravelTransitionSubsystem.h"  // O-to-office travels through the transition cover
 #include "ForestCinema.h"
 #include "ForestHouseEntrance.h"        // the forest every story returns to (Home)
+#include "Waterfront.h"                 // the opening pier: no memo, no [O]
 #include "CathedralDoor.h"                // the attic door's travel rule, for the [Go] button
 #include "BranchSubsystem.h"
 #include "ProgressionSubsystem.h"       // FUN-1: the power gates + sauce cheats
@@ -311,6 +312,14 @@ void ASibeliusGameCharacter::ScheduleOpeningTicket()
 	if (!Progression)
 	{
 		return;   // headless / no save — nothing to schedule
+	}
+
+	/* Not on the waterfront or in the forest (2026-12-13): the game begins there now, and her memo
+	   about the legacy system landed on the pier while Isla was talking. It waits, unclaimed, for
+	   the living room, where the job is. */
+	if (SibeliusWaterfront::IsWaterfront(GetWorld()) || AForestHouseEntrance::IsForest(GetWorld()))
+	{
+		return;
 	}
 
 	/* Only for a player who has not earned anything yet. A fresh state holds Code Vision
@@ -605,7 +614,7 @@ void ASibeliusGameCharacter::ReturnToOffice()
 	// O acts in EVERY away-from-office level (forest, temple, cathedral, future worlds); in
 	// the office it's a no-op, so a single press is safe to leave bound everywhere.
 	// Not from the forest: the way in there is the house, Kaia's intro and all (Walt, 2026-12-10).
-	if (IsAwayFromOffice() && !AForestHouseEntrance::IsForest(GetWorld()))
+	if (IsAwayFromOffice() && !AForestHouseEntrance::IsForest(GetWorld()) && !SibeliusWaterfront::IsWaterfront(GetWorld()))
 	{
 		/* From Isla's keep it lands in the attic, by her portal (Walt, 2026-10-24: "can you
 		   make the [O] return to office actually return to the attic?"). The attic's

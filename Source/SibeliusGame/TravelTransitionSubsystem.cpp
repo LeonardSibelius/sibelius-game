@@ -294,7 +294,9 @@ FText UTravelTransitionSubsystem::ContextLineForLevel(const FString& LevelName)
 	   is handed a map name and nothing else, and the boot map is a fixed one
 	   (GameDefaultMap, DefaultEngine.ini). */
 	// Since 2026-12-10 the game boots into the forest; going back there needs no word either.
-	if (LevelName.Contains(TEXT("Cine_KaiaIntro")) || LevelName.Contains(TEXT("L_Forest")))
+	// Since 2026-12-13 it boots on the waterfront (Waterfront.h), and the forest is its next stop.
+	if (LevelName.Contains(TEXT("Cine_KaiaIntro")) || LevelName.Contains(TEXT("L_Forest"))
+		|| LevelName.Contains(TEXT("L_FirstLight")))
 	{
 		return FText::GetEmpty();
 	}

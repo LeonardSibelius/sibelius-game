@@ -49,7 +49,7 @@ void AForestHouseEntrance::PlayerArrived(APawn* Player)
 	if (bInForest && !bIntroPlayed && !bToldHouse)
 	{
 		bToldHouse = true;
-		ToastSoon(Player, 4.0f, NSLOCTEXT("Forest", "HintHouse", "A house stands in these woods. Walk to its front door and press [E]."), 10.0f);
+		ToastSoon(Player, 4.0f, NSLOCTEXT("Forest", "HintHouse", "Follow the path to the house. Press [E] at its front door."), 10.0f);
 	}
 	else if (!bInForest && !bCinematic && bIntroPlayed && !bToldHome)
 	{

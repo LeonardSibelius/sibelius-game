@@ -201,6 +201,11 @@ private:
 public:
 	void ShowPresenceLine(const FString& Text, float Seconds);
 
+	/** Someone talking to the player (Isla on the waterfront pier): her name in gold over her
+	 *  words, lower third, wrapped to the screen. A new line replaces the last. */
+	void ShowSpeech(const FString& Speaker, const FString& Text, float Seconds);
+	static void Speech(const UObject* WorldContext, const FString& Speaker, const FString& Text, float Seconds);
+
 	/**
 	 * The gold objective line, for the AI agents (NpcChatSubsystem): when he asks "what now?"
 	 * they give the same answer the screen does, instead of guessing. One source of truth.
@@ -263,6 +268,10 @@ public:
 private:
 	FString PresenceText;
 	double PresenceUntil = 0.0;
+	void DrawSpeech();
+	FString SpeechWho;
+	FString SpeechText;
+	double SpeechUntil = 0.0;
 	void HandleSauceChanged(int32 NewTotal, int32 Delta);
 	void HandlePowerUnlocked(EPowerVerb Verb);
 	void HandleChallengeCleared(const struct FChallengeTier& Tier);

@@ -2,12 +2,14 @@
 
 #include "SibeliusGameGameMode.h"
 #include "ForestHouseEntrance.h"
+#include "Waterfront.h"
 #include "SibeliusHUD.h"
 #include "TravelTransitionSubsystem.h"   // the arrival tag a door asked for
 
 #include "EngineUtils.h"                 // TActorIterator
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerStart.h"
+#include "Engine/TargetPoint.h"           // the waterfront's arrival on the forest road
 #include "HatchLock.h"                   // the attic is never a trap (AtticFromIsla)
 #include "TimerManager.h"
 
@@ -68,6 +70,21 @@ AActor* ASibeliusGameGameMode::ChoosePlayerStart_Implementation(AController* Pla
 							OpenAtticHatchSoon(GetWorld());
 						}
 						return *It;
+					}
+				}
+
+				// From the waterfront's forest gate: the far end of the road to the house (Walt,
+				// 2026-12-13: "the forest has a long path to the house"). Nothing is placed in the
+				// forest map (gitignored kit work), so the start is made here, where the road is.
+				if (Tag == SibeliusWaterfront::ForestArrivalTag)
+				{
+					FActorSpawnParameters Spawn;
+					Spawn.ObjectFlags |= RF_Transient;
+					Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					const FTransform At = SibeliusWaterfront::ForestArrival();
+					if (ATargetPoint* Start = GetWorld()->SpawnActor<ATargetPoint>(ATargetPoint::StaticClass(), At, Spawn))   // no capsule to nudge him
+					{
+						return Start;
 					}
 				}
 
