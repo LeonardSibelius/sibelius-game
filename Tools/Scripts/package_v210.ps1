@@ -289,6 +289,13 @@ foreach ($rel in "Wrestling_Paired\Wrestling_Paired_TestOfStrength_Loop_Vic","Wr
 foreach ($name in "SM_Chalice_01a","SM_Chalice_02b") {
   $checks["treasure $name"] = "$cooked\AncientTreasures\Meshes\$name.uasset"
 }
+# 2.14.0: the game BOOTS on the waterfront (a gitignored map in a Developers folder - without it the
+# packaged game opens on nothing), Isla's idle there (loaded by name), and the gate's trees (also by name).
+$checks["the waterfront (boot map)"] = "$cooked\Developers\wpark\Waterfront\L_FirstLight.umap"
+$checks["Isla's idle on the pier"] = "$cooked\Characters\Retargeting\Anims\Idle\MM_Idle_MH.uasset"
+foreach ($rel in "tree_narrowleaf\SM_tree_narrowleaf_a","tree_pine_a\SM_tree_pine_a","tree_narrowleaf\SM_tree_narrowleaf_c","bush\SM_bush_a","bush\SM_bush_b") {
+  $checks["gate tree $rel"] = "$cooked\Downtown_West\Assets\foliage\$rel.uasset"
+}
 $missing = 0
 foreach ($k in $checks.Keys) {
   if (Test-Path $checks[$k]) { Write-Output "OK      $k" }

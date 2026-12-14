@@ -26,7 +26,7 @@ const FName SibeliusWaterfront::Level(TEXT("L_FirstLight"));
 const FName SibeliusWaterfront::GoldenKeyGrant(TEXT("Waterfront.GoldenKey"));
 const FName SibeliusWaterfront::ForestArrivalTag(TEXT("FromWaterfront"));
 
-namespace
+namespace WaterfrontDetail   // named, not anonymous: the unity-build rule (PinballTable.cpp)
 {
 	// Map notes from docs/WATERFRONT_HANDOFF.md, in cm. X runs along the quay (west is -X), Y points
 	// inland. The player starts on the west pier at (-6450,-4470) facing yaw 35, out over the harbour.
@@ -83,7 +83,7 @@ bool SibeliusWaterfront::IsWaterfront(const UWorld* World)
 
 FTransform SibeliusWaterfront::ForestArrival()
 {
-	return FTransform(FRotator(0.f, ForestRoadYaw, 0.f), ForestRoadSpot);
+	return FTransform(FRotator(0.f, WaterfrontDetail::ForestRoadYaw, 0.f), WaterfrontDetail::ForestRoadSpot);
 }
 
 // --- the subsystem: Isla, the sign and the gate, when the waterfront starts -------------------
@@ -103,17 +103,17 @@ void UWaterfrontSubsystem::OnWorldBeginPlay(UWorld& World)
 	Spawn.ObjectFlags |= RF_Transient;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	FVector Isla = IslaSpot;
-	Isla.Z = GroundZ(&World, IslaSpot, 0.f);
-	const float Facing = (StartSpot - IslaSpot).Rotation().Yaw;
+	FVector Isla = WaterfrontDetail::IslaSpot;
+	Isla.Z = WaterfrontDetail::GroundZ(&World, WaterfrontDetail::IslaSpot, 0.f);
+	const float Facing = (WaterfrontDetail::StartSpot - WaterfrontDetail::IslaSpot).Rotation().Yaw;
 	World.SpawnActor<AWaterfrontIsla>(AWaterfrontIsla::StaticClass(), Isla, FRotator(0.f, Facing, 0.f), Spawn);
 
-	FVector Gate = GateSpot;
-	Gate.Z = GroundZ(&World, GateSpot, 0.f);
-	World.SpawnActor<AWaterfrontForestGate>(AWaterfrontForestGate::StaticClass(), Gate, FRotator(0.f, GateYaw, 0.f), Spawn);
+	FVector Gate = WaterfrontDetail::GateSpot;
+	Gate.Z = WaterfrontDetail::GroundZ(&World, WaterfrontDetail::GateSpot, 0.f);
+	World.SpawnActor<AWaterfrontForestGate>(AWaterfrontForestGate::StaticClass(), Gate, FRotator(0.f, WaterfrontDetail::GateYaw, 0.f), Spawn);
 
-	FVector Sign = SignSpot;
-	Sign.Z = GroundZ(&World, SignSpot, 0.f);
+	FVector Sign = WaterfrontDetail::SignSpot;
+	Sign.Z = WaterfrontDetail::GroundZ(&World, WaterfrontDetail::SignSpot, 0.f);
 	if (AForestSignpost* Post = World.SpawnActor<AForestSignpost>(AForestSignpost::StaticClass(), Sign, FRotator::ZeroRotator, Spawn))
 	{
 		Post->AddArm(NSLOCTEXT("Waterfront", "SignForest", "FOREST PATH"), Gate);
@@ -143,10 +143,10 @@ AWaterfrontIsla::AWaterfrontIsla()
 void AWaterfrontIsla::BeginPlay()
 {
 	Super::BeginPlay();
-	UClass* Class = LoadClass<AActor>(nullptr, IslaClass, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UClass* Class = LoadClass<AActor>(nullptr, WaterfrontDetail::IslaClass, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Class)
 	{
-		UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: no Isla (%s) - the conversation still works"), IslaClass);
+		UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: no Isla (%s) - the conversation still works"), WaterfrontDetail::IslaClass);
 		return;
 	}
 	FActorSpawnParameters Spawn;
@@ -192,7 +192,7 @@ void AWaterfrontIsla::BeginPlay()
 	}
 
 	// Standing, breathing, glancing about: the mannequin idle, retargeted onto the agents.
-	if (UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr, IdleAnim, nullptr, LOAD_NoWarn | LOAD_Quiet))
+	if (UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr, WaterfrontDetail::IdleAnim, nullptr, LOAD_NoWarn | LOAD_Quiet))
 	{
 		if (BodyMesh)
 		{
@@ -202,7 +202,7 @@ void AWaterfrontIsla::BeginPlay()
 	}
 	else
 	{
-		UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: no idle (%s) - run Tools/Scripts/retarget_idle_mh.py"), IdleAnim);
+		UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: no idle (%s) - run Tools/Scripts/retarget_idle_mh.py"), WaterfrontDetail::IdleAnim);
 	}
 }
 
@@ -224,7 +224,7 @@ void AWaterfrontIsla::Interact_Implementation(AActor* Interactor)
 	if (!bTalking)
 	{
 		Queue.Reset();
-		if (HasKey(this)) Queue.Add(4);
+		if (WaterfrontDetail::HasKey(this)) Queue.Add(4);
 		else Queue.Append({ 0, 1, 2, 3 });
 		bTalking = true;
 	}
@@ -250,10 +250,10 @@ void AWaterfrontIsla::SayNext()
 	}
 	const int32 Line = Queue[0];
 	Queue.RemoveAt(0);
-	const float Seconds = SecondsFor(Lines[Line]);
-	ASibeliusHUD::Speech(this, TEXT("ISLA"), Lines[Line], Seconds + 0.4f);
+	const float Seconds = WaterfrontDetail::SecondsFor(WaterfrontDetail::Lines[Line]);
+	ASibeliusHUD::Speech(this, TEXT("ISLA"), WaterfrontDetail::Lines[Line], Seconds + 0.4f);
 
-	if (Line == KeyLine)
+	if (Line == WaterfrontDetail::KeyLine)
 	{
 		UProgressionSubsystem* Progression = UProgressionSubsystem::Get(this);
 		if (Progression && Progression->ClaimOneTimeGrant(SibeliusWaterfront::GoldenKeyGrant))
@@ -267,7 +267,7 @@ void AWaterfrontIsla::SayNext()
 
 // --- the forest gate --------------------------------------------------------------------------
 
-namespace
+namespace WaterfrontGateDetail   // named: the Shipping unity build met WrestleEclipse's Glow and Brass
 {
 	const FLinearColor Timber(0.045f, 0.026f, 0.014f);
 	const FLinearColor Board(0.10f, 0.045f, 0.018f);
@@ -278,21 +278,24 @@ namespace
 	constexpr float PostTall = 460.f;
 	constexpr float BeamZ = 430.f;
 
+	// The waterfront's own street trees: Downtown West ships with the game already. The forest's whole
+	// poplars do not (it builds its trees from parts), and five of them added 250 MB to the package
+	// for one grove (the 2.14.0 cook, 2026-12-13).
 	const TCHAR* const Poplars[] = {
-		TEXT("/Game/EasyBiomes/Foliage/Trees/Poplar/SM_Poplar_02.SM_Poplar_02"),
-		TEXT("/Game/EasyBiomes/Foliage/Trees/Poplar/SM_Poplar_05.SM_Poplar_05"),
-		TEXT("/Game/EasyBiomes/Foliage/Trees/Poplar/SM_Poplar_08.SM_Poplar_08"),
-		TEXT("/Game/EasyBiomes/Foliage/Trees/Poplar/SM_PoplarBush_02.SM_PoplarBush_02"),
-		TEXT("/Game/EasyBiomes/Foliage/Trees/Poplar/SM_PoplarBush_04.SM_PoplarBush_04"),
+		TEXT("/Game/Downtown_West/Assets/foliage/tree_narrowleaf/SM_tree_narrowleaf_a.SM_tree_narrowleaf_a"),
+		TEXT("/Game/Downtown_West/Assets/foliage/tree_pine_a/SM_tree_pine_a.SM_tree_pine_a"),
+		TEXT("/Game/Downtown_West/Assets/foliage/tree_narrowleaf/SM_tree_narrowleaf_c.SM_tree_narrowleaf_c"),
+		TEXT("/Game/Downtown_West/Assets/foliage/bush/SM_bush_a.SM_bush_a"),
+		TEXT("/Game/Downtown_West/Assets/foliage/bush/SM_bush_b.SM_bush_b"),
 	};
 	// Behind the gate (local -X is west, away from the promenade): a few trees so it reads as the
 	// edge of a wood. {back, across, which, scale, turn}
 	const float Grove[][5] = {
-		{ 230.f, -470.f, 0, 0.55f,  20.f },
-		{ 300.f,  430.f, 1, 0.50f, 140.f },
-		{ 520.f,  -60.f, 2, 0.60f, 260.f },
-		{ 160.f, -760.f, 3, 0.90f,  60.f },
-		{ 170.f,  720.f, 4, 0.90f, 200.f },
+		{ 230.f, -470.f, 0, 1.0f,  20.f },
+		{ 300.f,  430.f, 1, 1.0f, 140.f },
+		{ 520.f,  -60.f, 2, 1.1f, 260.f },
+		{ 160.f, -760.f, 3, 1.0f,  60.f },
+		{ 170.f,  720.f, 4, 1.0f, 200.f },
 	};
 }
 
@@ -314,7 +317,7 @@ AWaterfrontForestGate::AWaterfrontForestGate()
 	Way = CreateDefaultSubobject<UBoxComponent>(TEXT("Way"));
 	Way->SetupAttachment(RootComponent);
 	Way->SetRelativeLocation(FVector(0.f, 0.f, 200.f));
-	Way->SetBoxExtent(FVector(40.f, Half - 20.f, 200.f));
+	Way->SetBoxExtent(FVector(40.f, WaterfrontGateDetail::Half - 20.f, 200.f));
 	Way->SetCollisionProfileName(TEXT("NoCollision"));
 	Way->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	Way->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -371,13 +374,13 @@ void AWaterfrontForestGate::BeginPlay()
 	// where the path goes, on both faces. Local +X faces back along the promenade (east).
 	for (const float Side : { -1.f, 1.f })
 	{
-		const float Y = Side * Half;
-		Part(Cylinder, FVector(0.f, Y, PostTall * .5f), FRotator::ZeroRotator, FVector(.30f, .30f, PostTall / 100.f), Timber, true);
-		Part(Cylinder, FVector(0.f, Y, PostTall + 6.f), FRotator::ZeroRotator, FVector(.36f, .36f, .12f), Brass);
-		Part(Sphere, FVector(0.f, Y, PostTall + 34.f), FRotator::ZeroRotator, FVector(.34f), Glow);
+		const float Y = Side * WaterfrontGateDetail::Half;
+		Part(Cylinder, FVector(0.f, Y, WaterfrontGateDetail::PostTall * .5f), FRotator::ZeroRotator, FVector(.30f, .30f, WaterfrontGateDetail::PostTall / 100.f), WaterfrontGateDetail::Timber, true);
+		Part(Cylinder, FVector(0.f, Y, WaterfrontGateDetail::PostTall + 6.f), FRotator::ZeroRotator, FVector(.36f, .36f, .12f), WaterfrontGateDetail::Brass);
+		Part(Sphere, FVector(0.f, Y, WaterfrontGateDetail::PostTall + 34.f), FRotator::ZeroRotator, FVector(.34f), WaterfrontGateDetail::Glow);
 		auto* Lamp = NewObject<UPointLightComponent>(this);
 		Lamp->SetupAttachment(RootComponent);
-		Lamp->SetRelativeLocation(FVector(30.f, Y, PostTall + 34.f));
+		Lamp->SetRelativeLocation(FVector(30.f, Y, WaterfrontGateDetail::PostTall + 34.f));
 		Lamp->SetIntensity(2600.f);
 		Lamp->SetAttenuationRadius(900.f);
 		Lamp->SetLightColor(FLinearColor(1.0f, 0.70f, 0.40f));
@@ -385,18 +388,18 @@ void AWaterfrontForestGate::BeginPlay()
 		Lamp->RegisterComponent();
 		AddInstanceComponent(Lamp);
 	}
-	Part(Cube, FVector(0.f, 0.f, BeamZ), FRotator::ZeroRotator, FVector(.34f, (Half * 2.f + 70.f) / 100.f, .30f), Timber);
-	Part(Cube, FVector(0.f, 0.f, BeamZ - 86.f), FRotator::ZeroRotator, FVector(.08f, 4.30f, 1.20f), Board);
+	Part(Cube, FVector(0.f, 0.f, WaterfrontGateDetail::BeamZ), FRotator::ZeroRotator, FVector(.34f, (WaterfrontGateDetail::Half * 2.f + 70.f) / 100.f, .30f), WaterfrontGateDetail::Timber);
+	Part(Cube, FVector(0.f, 0.f, WaterfrontGateDetail::BeamZ - 86.f), FRotator::ZeroRotator, FVector(.08f, 4.30f, 1.20f), WaterfrontGateDetail::Board);
 	for (const float Face : { 1.f, -1.f })
 	{
 		const float X = Face * 5.f;
 		const float Yaw = Face > 0.f ? 0.f : 180.f;
-		Words(TEXT("FOREST PATH"), FVector(X, 0.f, BeamZ - 70.f), Yaw, 46.f, Cream);
-		Words(TEXT("TO THE SIBELIUS HOUSE"), FVector(X, 0.f, BeamZ - 118.f), Yaw, 22.f, Cream);
+		Words(TEXT("FOREST PATH"), FVector(X, 0.f, WaterfrontGateDetail::BeamZ - 70.f), Yaw, 46.f, WaterfrontGateDetail::Cream);
+		Words(TEXT("TO THE SIBELIUS HOUSE"), FVector(X, 0.f, WaterfrontGateDetail::BeamZ - 118.f), Yaw, 22.f, WaterfrontGateDetail::Cream);
 	}
 	auto* SignLight = NewObject<UPointLightComponent>(this);
 	SignLight->SetupAttachment(RootComponent);
-	SignLight->SetRelativeLocation(FVector(140.f, 0.f, BeamZ - 40.f));
+	SignLight->SetRelativeLocation(FVector(140.f, 0.f, WaterfrontGateDetail::BeamZ - 40.f));
 	SignLight->SetIntensity(1800.f);
 	SignLight->SetAttenuationRadius(500.f);
 	SignLight->SetLightColor(FLinearColor(1.0f, 0.78f, 0.52f));
@@ -405,9 +408,9 @@ void AWaterfrontForestGate::BeginPlay()
 	AddInstanceComponent(SignLight);
 
 	// The edge of a wood behind it, from the forest the path leads to.
-	for (const auto& T : Grove)
+	for (const auto& T : WaterfrontGateDetail::Grove)
 	{
-		if (UStaticMesh* Tree = LoadObject<UStaticMesh>(nullptr, Poplars[(int32)T[2]], nullptr, LOAD_NoWarn | LOAD_Quiet))
+		if (UStaticMesh* Tree = LoadObject<UStaticMesh>(nullptr, WaterfrontGateDetail::Poplars[(int32)T[2]], nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
 			Part(Tree, FVector(-T[0], T[1], 0.f), FRotator(0.f, T[4], 0.f), FVector(T[3]), FLinearColor(0.f, 0.f, 0.f, 0.f), true);
 		}
