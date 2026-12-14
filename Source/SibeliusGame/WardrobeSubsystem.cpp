@@ -7,6 +7,8 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
+#include "Engine/Level.h"
+#include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/StaticMeshComponent.h"
@@ -141,10 +143,11 @@ void UWardrobeSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	int32 Hidden = 0;
 	for (TActorIterator<AActor> It(&InWorld); It; ++It)
 	{
-		Hidden += Undress(*It) ? 1 : 0;
+		Hidden += ApplyWardrobe(*It) ? 1 : 0;
 	}
 	SpawnedHandle = InWorld.AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &UWardrobeSubsystem::HandleSpawned));
 	BoundWorld = &InWorld;
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UWardrobeSubsystem::HandleLevelAdded);
 
 	// -WardrobeShots: pictures at 5, 10 and 15 seconds, to check a scene's clothes without the
 	// editor (a cutscene has no other way to be looked at offscreen).
@@ -173,18 +176,34 @@ void UWardrobeSubsystem::Deinitialize()
 		World->RemoveOnActorSpawnedHandler(SpawnedHandle);
 	}
 	SpawnedHandle.Reset();
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	LevelAddedHandle.Reset();
+	BoundWorld.Reset();
 	Super::Deinitialize();
+}
+
+// Streamed, pre-placed actors may arrive without a spawn notification.
+void UWardrobeSubsystem::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+	if (!Level || World != BoundWorld.Get()) return;
+	for (AActor* Actor : Level->Actors)
+	{
+		if (IsValid(Actor) && Actor->FindComponentByClass<USkeletalMeshComponent>())
+		{
+			ApplyWardrobe(Actor);
+		}
+	}
 }
 
 void UWardrobeSubsystem::HandleSpawned(AActor* Actor)
 {
-	if (Undress(Actor))
+	if (ApplyWardrobe(Actor))
 	{
 		UE_LOG(LogSibeliusGame, Display, TEXT("[Wardrobe] retired outfit hidden on %s."), *Actor->GetName());
 	}
 }
 
-bool UWardrobeSubsystem::Undress(AActor* Actor)
+bool UWardrobeSubsystem::ApplyWardrobe(AActor* Actor)
 {
 	if (!Actor)
 	{
@@ -213,6 +232,10 @@ bool UWardrobeSubsystem::Undress(AActor* Actor)
 	Actor->GetComponents<USkinnedMeshComponent>(Meshes);
 	for (USkinnedMeshComponent* Mesh : Meshes)
 	{
+		if (USkeletalMeshComponent* Body = Cast<USkeletalMeshComponent>(Mesh))
+		{
+			FitEclipseKit(Body);
+		}
 		if (WardrobeDetail::IsRetired(Mesh))
 		{
 			Mesh->SetVisibility(false, /*bPropagateToChildren=*/true);
@@ -268,4 +291,57 @@ bool UWardrobeSubsystem::Undress(AActor* Actor)
 		}
 	}
 	return bHid;
+}
+
+void UWardrobeSubsystem::FitEclipseKit(USkeletalMeshComponent* Body, int32 MatchSlot)
+{
+	const USkinnedAsset* Asset = Body ? Body->GetSkinnedAsset() : nullptr;
+	if (!Asset) return;
+
+	// Match the actual mesh so cinematic, office and activity blueprints agree.
+	// Leave player avatars, other MetaHumans, hair and face components alone.
+	static const TMap<FName, int32> AgentColours = {
+		{ TEXT("SKM_MHC_IslaRowan_BodyMesh"), 0 },
+		{ TEXT("SKM_MHC_Kaia_BodyMesh"), 0 },
+		{ TEXT("SKM_MHC_KaiaIntro_BodyMesh"), 0 },
+		{ TEXT("SKM_MHC_Elise_BodyMesh"), 0 },
+		{ TEXT("SKM_MHC_NyraSolmere_BodyMesh"), 1 },
+		{ TEXT("SKM_MHC_Aisling_BodyMesh"), 1 }
+	};
+	const int32* DefaultColour = AgentColours.Find(Asset->GetFName());
+	if (!DefaultColour) return;
+
+	UMaterialInterface* Current = Body->GetOverlayMaterial();
+	if (Current && MatchSlot == INDEX_NONE) return; // Never undo a match assignment.
+	UMaterialInterface* Kit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Genesis/M_WrestleKit.M_WrestleKit"));
+	if (!Kit) return;
+	UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Current);
+	if (Current)
+	{
+		// A spawned wrestler can already be dressed by the world handler.
+		// Reuse our own overlay and leave unrelated effects alone.
+		if (!Instance || Instance->GetOuter() != Body || Instance->GetMaterial() != Kit->GetMaterial()) return;
+	}
+	else
+	{
+		// The neutral fabric is baked into each character's own body texture.
+		UMaterialInterface* Existing = Body->GetMaterial(0);
+		UTexture* Source = nullptr;
+		if (!Existing || !Existing->GetTextureParameterValue(FName(TEXT("Basecolor Baked VT")), Source)
+			|| !Source || Source->GetName() != TEXT("T_Body_BC_VT"))
+		{
+			UE_LOG(LogSibeliusGame, Warning, TEXT("[Wardrobe] Eclipse has no cloth source on %s"), *Asset->GetName());
+			return;
+		}
+		Instance = UMaterialInstanceDynamic::Create(Kit, Body);
+		if (!Instance) return;
+		Instance->SetTextureParameterValue(TEXT("ClothSource"), Source);
+	}
+	const int32 Colour = MatchSlot == INDEX_NONE ? *DefaultColour : MatchSlot;
+	Instance->SetVectorParameterValue(TEXT("Team"), Colour == 0
+		? FLinearColor(.008f, .23f, .38f) : FLinearColor(.42f, .008f, .068f));
+	if (!Current) Body->SetOverlayMaterial(Instance);
+	UE_LOG(LogSibeliusGame, Display, TEXT("[Wardrobe] Eclipse %s on %s (%s)"),
+		Colour == 0 ? TEXT("teal") : TEXT("crimson"), *Asset->GetName(),
+		MatchSlot == INDEX_NONE ? TEXT("agent") : TEXT("arena"));
 }

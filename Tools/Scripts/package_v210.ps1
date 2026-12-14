@@ -296,6 +296,21 @@ $checks["Isla's idle on the pier"] = "$cooked\Characters\Retargeting\Anims\Idle\
 foreach ($rel in "tree_narrowleaf\SM_tree_narrowleaf_a","tree_pine_a\SM_tree_pine_a","tree_narrowleaf\SM_tree_narrowleaf_c","bush\SM_bush_a","bush\SM_bush_b") {
   $checks["gate tree $rel"] = "$cooked\Downtown_West\Assets\foliage\$rel.uasset"
 }
+# 2.15.0 (Astra): the Eclipse club off the forest road (streamed by name), the twilight sky, the Crown
+# arena and its sounds, the shared wrestling kit overlay, and the kit's attack clips (found by folder).
+$checks["the Eclipse club"] = "$cooked\Maps\Eclipse\L_Eclipse.umap"
+$checks["the Eclipse grove"] = "$cooked\Maps\Eclipse\L_EclipseGrove.umap"
+$checks["the club's music"] = "$cooked\Maps\Eclipse\FirstLight.uasset"
+$checks["the twilight sky"] = "$cooked\Maps\Eclipse\M_ForestDusk.uasset"
+$checks["the Crown arena"] = "$cooked\Maps\Crown\L_CrownArena.umap"
+$checks["the arena's music"] = "$cooked\Maps\Crown\TheCrown.uasset"
+$checks["the ring bell"] = "$cooked\Maps\Crown\RingBell.uasset"
+$checks["the ovation"] = "$cooked\Maps\Crown\Ovation.uasset"
+$checks["the wrestling kit overlay"] = "$cooked\Genesis\M_WrestleKit.uasset"
+$checks["the fireflies"] = "$cooked\Genesis\M_WrestleMote.uasset"
+foreach ($name in "Wrestling_Attack_Kick01","Wrestling_Attack_LegDrop01","Wrestling_Attack_Punch06") {
+  $checks["attack clip $name"] = "$cooked\Wrestler_Finishers_Volume2\Animations\Wrestling_Attack\$name.uasset"
+}
 $missing = 0
 foreach ($k in $checks.Keys) {
   if (Test-Path $checks[$k]) { Write-Output "OK      $k" }

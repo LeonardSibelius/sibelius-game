@@ -27,8 +27,8 @@ def direction(x,y,angle,copy):
     for z in [216,254]:rod(point(17,143,z),point(17,168,235),7,'Amber')
     rod(point(17,168,235),point(17,120,235),7,'Amber')
     light(*point(112,0,307),870,352)
-direction(-6240,-920,-pi/2,'NIGHTCLUB')
-# A trail of festoons to the nightclub entrance under the Exchange.
+direction(-6240,-920,-pi/2,'CAFE')
+# A trail of festoons to the cafe under the Exchange.
 folder='Lantern Walk'
 for k in range(6):
     x=-6450+k*1200
@@ -43,14 +43,14 @@ for k in range(6):
     else:
         mesh('SM_food_cart',(x+258,560,1),1,-90,solid=True)
     light(x+310,208,315,1380,630)
-folder='Nightclub entrance'
+folder='Luna Cafe'
 x,y=76,1003
 for w in [-156,156]:
     box(x+w,y-20,207,22,58,413,'Iron')
     box(x+w,y-53,205,6,6,390,'Rose')
 for z,d,h,m in [(387,296,41,'Copper'),(414,313,12,'Rose'),(476,296,114,'Iron'),(543,301,11,'Brass'),(558,315,9,'Rose')]:
     box(x,y-130,z,686,d,h,m)
-text(x,y-282,476,'N I G H T C L U B',69)
+text(x,y-282,476,'L U N A   C A F E',69)
 for k in range(16):
     orb(x+40*(k-7.5),y-262,360,7,'Bulb')
 for side in [-1,1]:
@@ -58,5 +58,5 @@ for side in [-1,1]:
     box(x+side*72,y-87,175,142,26,343,'Velvet')
     box(x+side*26,y-103,160,6,12,94,'Brass')
 box(x,y-115,30,298,12,40,'Dark')
-text(x,y-125,29,'OPENING SOON',22)
+text(x,y-125,29,'TERRACE',22)
 log('West Pier and lantern walk')

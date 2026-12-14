@@ -1,6 +1,8 @@
 // DancerAgentSubsystem.cpp — see header.
 
 #include "DancerAgentSubsystem.h"
+#include "CrownArena.h"
+#include "EclipseClub.h"
 
 #include "DancerAgentComponent.h"
 #include "SibeliusGame.h"
@@ -72,6 +74,7 @@ void UDancerAgentSubsystem::NotifyGuideTalkFinished(UDancerAgentComponent* Dance
 
 int32 UDancerAgentSubsystem::ScanForDancers()
 {
+	if (Eclipse::InClub(GetWorld()) || Crown::Inside(GetWorld())) return 0;
 	UWorld* World = GetWorld();
 	if (!World)
 	{

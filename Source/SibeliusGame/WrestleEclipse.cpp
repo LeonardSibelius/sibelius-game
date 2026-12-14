@@ -1,6 +1,7 @@
 // The Eclipse arena. All set pieces live on the mat so a flight takes them down
 // with the match. No changes to map lights or collision.
 #include "WrestlingMat.h"
+#include "CrownArena.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -8,7 +9,7 @@
 #include "Components/TextRenderComponent.h"
 #include "TableSounds.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/Texture.h"
+#include "WardrobeSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/PlayerCameraManager.h"
@@ -49,7 +50,7 @@ void AWrestlingMat::BuildEclipse()
 	auto* Dome = NewObject<UStaticMeshComponent>(this);
 	Setup(Dome, Sphere, NightSky.Get());
 	Dome->SetRelativeLocation(FVector(0.,0.,95.));
-	Dome->SetRelativeScale3D(FVector(16.4));
+	Dome->SetRelativeScale3D(FVector(Crown::Inside(GetWorld()) ? 240. : 16.4));
 	Dome->SetVisibility(false);
 	Dome->RegisterComponent();
 	RingSky = Dome;
@@ -231,7 +232,7 @@ void AWrestlingMat::TickEclipse(float Dt)
 	Glory = FMath::FInterpConstantTo(Glory, 0.f, Dt, .22f);
 	GloryAge = FMath::Min(GloryAge + Dt, 10.f);
 	const auto* Camera=UGameplayStatics::GetPlayerCameraManager(this,0);
-	const bool bOn=Camera && (bPlayerBout || FVector::DistSquared(Camera->GetCameraLocation(),MatTop())<FMath::Square(715.));
+	const bool bOn=Camera && (Crown::Inside(GetWorld()) || bPlayerBout || FVector::DistSquared(Camera->GetCameraLocation(),MatTop())<FMath::Square(715.));
 	if (bOn!=RingGrade->bEnabled)
 	{
 		RingGrade->bEnabled=bOn;
@@ -451,25 +452,7 @@ void AWrestlingMat::TickEclipse(float Dt)
 
 void AWrestlingMat::FitEclipseKit(USkeletalMeshComponent* Body, int32 Slot)
 {
-	// The neutral training kit is part of the baked body texture. Use the
-	// instance's own albedo to select the fabric without editing the cast.
-	auto* Existing = Body->GetMaterial(0);
-	UTexture* Source = nullptr;
-	if (!Existing || Body->GetOverlayMaterial() ||
-		!Existing->GetTextureParameterValue(FName(TEXT("Basecolor Baked VT")),Source) ||
-		!Source || Source->GetName()!=TEXT("T_Body_BC_VT"))
-	{
-		return;
-	}
-	auto* Kit = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Genesis/M_WrestleKit.M_WrestleKit"));
-	if (Kit)
-	{
-		auto* Instance=UMaterialInstanceDynamic::Create(Kit,Body);
-		Instance->SetTextureParameterValue(TEXT("ClothSource"),Source);
-		Instance->SetVectorParameterValue(TEXT("Team"),Slot==0 ?
-			FLinearColor(.008f,.23f,.38f) : FLinearColor(.42f,.008f,.068f));
-		Body->SetOverlayMaterial(Instance);
-	}
+	UWardrobeSubsystem::FitEclipseKit(Body, Slot);
 }
 
 void AWrestlingMat::EclipseMoment(float Depth, float HoldSec, float EaseSec, float GloryKick)

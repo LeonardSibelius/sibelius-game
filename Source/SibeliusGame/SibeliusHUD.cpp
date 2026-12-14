@@ -1,6 +1,8 @@
 // SibeliusHUD.cpp — center reticle + developer overlay (SIB-39).
 
 #include "SibeliusHUD.h"
+#include "CrownArena.h"
+#include "EclipseClub.h"
 #include "ForestCinema.h"
 #include "ForestHouseEntrance.h"   // the forest: its goal line, no [O]
 #include "Waterfront.h"            // the opening pier: Isla, the golden key, the way west
@@ -145,6 +147,13 @@ void ASibeliusHUD::ShowBanner(const FString& Text, float Seconds)
 void ASibeliusHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	if (Crown::Inside(GetWorld()))
+	{
+		if (auto* Arena = GetWorld()->GetSubsystem<UCrownArenaSubsystem>())
+			Arena->Draw(this, Canvas->SizeX, Canvas->SizeY);
+		DrawTablePanel();
+		return;
+	}
 
 	// A close-up owns the screen: draw NOTHING. Not the crosshair through her eye,
 	// not the objective across her forehead. See HoldCinematic in the header.
@@ -156,7 +165,14 @@ void ASibeliusHUD::DrawHUD()
 		return;
 	}
 
-	if (!UForestCinemaSubsystem::IsBrowsing(GetWorld())) DrawCrosshair();
+	if (Eclipse::InClub(GetWorld()))
+    {
+        if (auto* Club = GetWorld()->GetSubsystem<UEclipseClubSubsystem>())
+            Club->DrawClub(this, Canvas->SizeX, Canvas->SizeY);
+        DrawInteractPrompt();
+        return;
+    }
+    if (!UForestCinemaSubsystem::IsBrowsing(GetWorld())) DrawCrosshair();
 	DrawBackToOfficeHint();   // independent of the dev overlay toggle — a player affordance
 	DrawMachineHint();        // "[E] play the machine" — the plinth needs to say it does something
 	DrawPlayerLayer();        // FUN-7: sauce count + ceremony banner, always on
@@ -973,6 +989,7 @@ FString ASibeliusHUD::ComputeObjective() const
 	// The forest (Walt, 2026-12-10: the game starts there): the one next thing is the house.
 	if (AForestHouseEntrance::IsForest(W))
 	{
+		if (Pawn) return Crown::ForestHint(Pawn->GetActorLocation());
 		return TEXT("Follow the path to the house. [E] at its door goes inside.");
 	}
 

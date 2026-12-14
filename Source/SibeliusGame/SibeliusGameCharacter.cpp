@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SibeliusGameCharacter.h"
+#include "CrownArena.h"
+#include "EclipseClub.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -317,7 +319,7 @@ void ASibeliusGameCharacter::ScheduleOpeningTicket()
 	/* Not on the waterfront or in the forest (2026-12-13): the game begins there now, and her memo
 	   about the legacy system landed on the pier while Isla was talking. It waits, unclaimed, for
 	   the living room, where the job is. */
-	if (SibeliusWaterfront::IsWaterfront(GetWorld()) || AForestHouseEntrance::IsForest(GetWorld()))
+	if ((Eclipse::InClub(GetWorld()) || Crown::Inside(GetWorld())) || SibeliusWaterfront::IsWaterfront(GetWorld()) || AForestHouseEntrance::IsForest(GetWorld()))
 	{
 		return;
 	}
@@ -529,6 +531,7 @@ void ASibeliusGameCharacter::DoJumpEnd()
 
 void ASibeliusGameCharacter::DoInteract()
 {
+	if (Crown::Inside(GetWorld())) return;
 	// Silent, unlike the powers above. E is the most-pressed key in the game and a
 	// failed interact already does nothing visible in normal play — no prompt, no
 	// interaction — so a toast on every stray press in a fight would be the noise.
@@ -545,6 +548,7 @@ void ASibeliusGameCharacter::DoInteract()
 
 void ASibeliusGameCharacter::ToggleDevOverlay()
 {
+	if ((Eclipse::InClub(GetWorld()) || Crown::Inside(GetWorld()))) return;
 	ASibeliusHUD::bOverlayVisible = !ASibeliusHUD::bOverlayVisible;
 }
 
@@ -614,7 +618,7 @@ void ASibeliusGameCharacter::ReturnToOffice()
 	// O acts in EVERY away-from-office level (forest, temple, cathedral, future worlds); in
 	// the office it's a no-op, so a single press is safe to leave bound everywhere.
 	// Not from the forest: the way in there is the house, Kaia's intro and all (Walt, 2026-12-10).
-	if (IsAwayFromOffice() && !AForestHouseEntrance::IsForest(GetWorld()) && !SibeliusWaterfront::IsWaterfront(GetWorld()))
+	if (IsAwayFromOffice() && !(Eclipse::InClub(GetWorld()) || Crown::Inside(GetWorld())) && !AForestHouseEntrance::IsForest(GetWorld()) && !SibeliusWaterfront::IsWaterfront(GetWorld()))
 	{
 		/* From Isla's keep it lands in the attic, by her portal (Walt, 2026-10-24: "can you
 		   make the [O] return to office actually return to the attic?"). The attic's
@@ -1199,6 +1203,16 @@ void ASibeliusGameCharacter::OnBranchDiscardPressed()
 
 void ASibeliusGameCharacter::OnHomePressed()
 {
+    if (Crown::Inside(GetWorld()))
+    {
+        if (auto* Arena=GetWorld()->GetSubsystem<UCrownArenaSubsystem>()) Arena->Leave();
+        return;
+    }
+    if (Eclipse::InClub(GetWorld()))
+    {
+        UTravelTransitionSubsystem::Travel(this, AForestHouseEntrance::ForestLevel, Eclipse::ReturnTag);
+        return;
+    }
 	// Back to the forest from any story; in the forest itself Home does nothing.
 	const UWorld* World = GetWorld();
 	if (World && !AForestHouseEntrance::IsForest(World))

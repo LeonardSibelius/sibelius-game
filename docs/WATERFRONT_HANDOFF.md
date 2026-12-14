@@ -1,3 +1,5 @@
+**14 December 2026 update**  See [Eclipse nightclub handoff](ECLIPSE_CLUB_HANDOFF.md) for the open forest club, current route, gameplay and testing. The earlier waterfront nightclub entrance described below is now Luna Cafe.
+
 # First Light • Sibelius waterfront • 13 December 2026
 
 Walt wants the Unreal game to open on a waterfront, then point toward a playable nightclub, wrestling arena, existing house and AI powers. Isla and the hotel key are ideas for the narrative. This first test is a standalone waterfront. Preserve the forest and all existing levels. The browser project is separate.

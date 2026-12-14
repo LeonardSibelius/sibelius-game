@@ -18,8 +18,7 @@
 // The pack's skeleton lists metahuman_base_skel as compatible (Tools/Scripts/setup_wrestling_pack.py),
 // as MorroMotion's does for the gestures, so the clips play straight on the agents' bodies.
 //
-// WHAT IS NOT HERE, on purpose (Walt: no hitting): the pack's strikes, choke hold, DDT, stunner,
-// power bomb and spear; and the hold from behind, which reads as an embrace.
+// The full Fab roster is shared with the player bout in WrestleMoves.cpp.
 
 #include "WrestlingMat.h"
 
@@ -74,6 +73,21 @@ namespace WrestlingMatchDetail
 		// The embrace (back control), measured from its clips 2026-12-01: the holder behind, both facing
 		// the same way, his hands on her belly 12 cm in front of her spine, her hands on his wrists.
 		{ TEXT("BackControl"),           82.0, -90.0 },
+		{ TEXT("BackControl_Start"), 89.9,-90.0 },
+		{ TEXT("BackControl_Loop"), 90.,-90.0 },
+		{ TEXT("BackControl_End"), 89.9,-90.0 },
+		{ TEXT("BackControl_DragDown"), 89.3,-90.0 },
+		{ TEXT("BackControl_Suplex"), 89.3,-90.0 },
+		{ TEXT("HeadLock_DDT"), 111.9,-90.0 },
+		{ TEXT("PowerBomb"),115.2,-90.0 },
+		{ TEXT("SpearTackle"),317.7,-90.0 },
+		{ TEXT("Stunner"),143.4,-90.0 },
+		{ TEXT("ChokeHold_Start"),115.3,-90.0 },
+		{ TEXT("ChokeHold_Loop"),115.3,-90.0 },
+		{ TEXT("ChokeHold_End"),115.3,-90.0 },
+		{ TEXT("ChokeHold_Slam"),115.3,-90.0 },
+		{ TEXT("BehindScoopSlam"),89.9,-90.0 },
+		{ TEXT("BostonCrab_FullSequence"),133.6,-90.0 },
 	};
 	enum : int32 { TosStart, TosLoop, TosEnd, HlStart, HlLoop, HlEnd, HlFlip, Hip, Scoop, Toss, Headscissors, FlipThrow, CrabStart, CrabLoop, CrabEnd, PinRow };
 
@@ -179,7 +193,9 @@ namespace WrestlingMatchDetail
 UAnimSequence* AWrestlingMat::Clip(const TCHAR* Folder, const FString& Name)
 {
 	using namespace WrestlingMatchDetail;
-	const FString Path = Folder ? FString::Printf(TEXT("%s/%s/%s.%s"), Pack, Folder, *Name, *Name) : Name;
+	const TCHAR* Directory = Folder && FCString::Strcmp(Folder,TEXT("Wrestling_Attack"))==0
+		? TEXT("/Game/Wrestler_Finishers_Volume2/Animations") : Pack;
+	const FString Path = Folder ? FString::Printf(TEXT("%s/%s/%s.%s"), Directory, Folder, *Name, *Name) : Name;
 	if (UAnimSequence** Found = ClipCache.Find(Path))
 	{
 		return *Found;
@@ -257,7 +273,7 @@ void AWrestlingMat::PutBody(int32 Who, const FTransform& BodyWorld)
 		return;
 	}
 	const FTransform At = BodyInActor[Who].Inverse() * BodyWorld;
-	Actor->SetActorLocationAndRotation(FVector(At.GetLocation().X, At.GetLocation().Y, MatZ + GroundLift[Who]),
+	Actor->SetActorLocationAndRotation(FVector(At.GetLocation().X, At.GetLocation().Y, MatZ + GroundLift[Who] + (RaisedSlot==Who?148.3:0.)),
 		FRotator(0.0, At.Rotator().Yaw, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
@@ -544,6 +560,9 @@ bool AWrestlingMat::SpawnReferee(int32 Who)
 
 void AWrestlingMat::StartMatch()
 {
+	SetCorner({},INDEX_NONE);
+	ActiveMove=INDEX_NONE;
+	AuditKit();
 	using namespace WrestlingMatchDetail;
 	RefActor = nullptr;
 	RefBody = nullptr;
@@ -648,95 +667,36 @@ void AWrestlingMat::PlanExchange()
 	const int32 Lead = NextAttacker;
 	const FString Names = FString::Printf(TEXT("%s  vs  %s"), *W[0].Name.ToUpper(), *W[1].Name.ToUpper());
 
-	auto Paired = [this](int32 Row, const FString& Clips, int32 Attacker, const FString& Say)
+	const int32 A = Lead, D = 1-A;
+	const int32 Move=DrawKitMove(false);
+	FVector Line=FVector::CrossProduct(ViewDir(),FVector::UpVector);
+	if(A==0) Line=-Line;
+	TArray<FKitBeat> Sequence=KitSequence(Move,Line);
+	if(Sequence.IsEmpty()) Sequence=KitSequence(31,Line);
+	if(Sequence.IsEmpty()) { StopBout(); return; }
+	for(const auto& Motion:Sequence)
 	{
 		FStep S;
-		S.Pairing = Row;
-		S.Att = S.Anchor = Attacker;
-		S.Act[Attacker] = { EAct::Once, Clip(TEXT("Wrestling_Paired"), TEXT("Wrestling_Paired_") + Clips + TEXT("_Att")) };
-		S.Act[1 - Attacker] = { EAct::Once, Clip(TEXT("Wrestling_Paired"), TEXT("Wrestling_Paired_") + Clips + TEXT("_Vic")) };
-		S.Say = Say;
+		S.Att=A;
+		if(&Motion==&Sequence[0])
+		{
+			S.Act[2]={EAct::Still,Clip(TEXT("Wrestling_Pin"),TEXT("Wrestling_Pin_Referee_End"))};
+			S.Act[2].Feet=RefPost;
+		}
+		S.Kit=Motion;
+		S.Act[A]={ EAct::Once, Motion.Lead };
+		S.Act[D]={ EAct::Once, Motion.Other };
+		S.Say=Names+TEXT("\n")+KitName(Move).ToUpper();
 		Steps.Add(S);
-	};
-	// Keep the draw across rematches. On a refill draw from the other moves first.
-	int32 Eligible = RemainingThrows.Num();
-	if (Eligible == 0)
-	{
-		RemainingThrows = { Hip, Scoop, Toss };
-		for (int32 Row : { Headscissors, FlipThrow })
-		{
-			const FString Prefix = FString(TEXT("Wrestling_Paired_")) + Pairings[Row].Move;
-			if (Clip(TEXT("Wrestling_Paired"), Prefix + TEXT("_Att"))
-				&& Clip(TEXT("Wrestling_Paired"), Prefix + TEXT("_Vic")))
-			{
-				RemainingThrows.Add(Row);
-			}
-		}
-		const int32 Previous = RemainingThrows.Find(LastThrow);
-		Eligible = RemainingThrows.Num();
-		if (Previous != INDEX_NONE)
-		{
-			RemainingThrows.Swap(Previous, --Eligible);
-		}
-	}
-	const int32 Draw = Rng.RandRange(0, Eligible - 1);
-	LastThrow = RemainingThrows[Draw];
-	RemainingThrows.RemoveAtSwap(Draw);
-	// In the counter combination the opening grip releases before the other wrestler
-	// takes the headlock. The wrestler who wins that second grip owns the throw and cover.
-	const bool bGripReversal = LastThrow == Hip && Rng.RandRange(0, 1) == 0;
-	const int32 A = bGripReversal ? 1 - Lead : Lead;
-	const int32 D = 1 - A;
-	const bool bStrength = bGripReversal || Rng.FRand() < 0.5f;
-	if (bStrength)
-	{
-		Paired(TosStart, Pairings[TosStart].Move, Lead, Names);
-		Paired(TosLoop, Pairings[TosLoop].Move, Lead, FString());
-		Paired(TosEnd, Pairings[TosEnd].Move, Lead, FString());
-	}
-	if (!bStrength || bGripReversal)
-	{
-		Paired(HlStart, Pairings[HlStart].Move, A, bGripReversal ? Names + TEXT("\nGRIP REVERSAL") : Names);
-		Paired(HlLoop, Pairings[HlLoop].Move, A, FString());
-		Paired(HlEnd, Pairings[HlEnd].Move, A, FString());
-	}
-	const bool bCounter = LastThrow == Headscissors;
-	const FString MoveCall = bCounter ? Names + TEXT("\nHEADSCISSORS COUNTER")
-		: bGripReversal ? Names + TEXT("\nCOUNTER HIP THROW")
-		: LastThrow == FlipThrow ? Names + TEXT("\nFLIP THROW") : FString();
-	Paired(LastThrow, Pairings[LastThrow].Move, bCounter ? D : A, MoveCall);
-	if (bCounter || LastThrow == FlipThrow)
-	{
-		const FStep& Throw = Steps.Last();
-		UAnimSequence* Idle = Clip(TEXT("Wrestling_Idle"), TEXT("Wrestling_Idle01"));
-		UAnimSequence* Back = Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp02"));
-		UAnimSequence* Front = Clip(TEXT("Wrestling_LayOnStomach"), TEXT("Wrestling_LayOnStomach_GetUp02"));
-		FStep Reset;
-		for (int32 Who = 0; Who < 2; ++Who)
-		{
-			UAnimSequence* Best = Idle;
-			double BestDistance = RecoveryDistance(Throw.Act[Who].Anim, Idle);
-			for (UAnimSequence* GetUp : { Back, Front })
-			{
-				const double Distance = RecoveryDistance(Throw.Act[Who].Anim, GetUp);
-				if (Distance < BestDistance)
-				{
-					Best = GetUp;
-					BestDistance = Distance;
-				}
-			}
-			Reset.Act[Who] = { Best == Idle ? EAct::Loop : EAct::Once, Best };
-		}
-		// A standing attacker can cover a defender who finished on her back.
-		// On any other landing, use the recoveries that matched their individual poses.
-		if (bCounter || !Idle || !Back || !Front || Reset.Act[A].Anim != Idle || Reset.Act[D].Anim != Back)
-		{
-			Steps.Add(Reset);
-			NextAttacker = D;
-			return;
-		}
 	}
 
+#if !UE_BUILD_SHIPPING
+	if(FParse::Param(FCommandLine::Get(),TEXT("WrestleReel")))
+	{
+		NextAttacker=D;
+		return;
+	}
+#endif
 	// One continuous cover per takedown. Let the defender work against it before the count.
 	++Exchange;
 	const bool bWin = Exchange >= 3 || (Exchange >= 2 && Rng.FRand() < 0.5f);
@@ -807,7 +767,7 @@ void AWrestlingMat::PlanFinish(int32 Winner)
 	MatchWinner = Winner;
 	const int32 Loser = 1 - Winner;
 	FStep Cheer;
-	Cheer.Act[Winner] = { EAct::Once, Clip(TEXT("Wrestling_Crowdwork"), TEXT("Wrestling_Crowdwork_01")) };
+	Cheer.Act[Winner] = { EAct::Once, Clip(TEXT("Wrestling_Crowdwork"), Rng.RandRange(0,1)?TEXT("Wrestling_Crowdwork_01"):TEXT("Wrestling_Crowdwork_02")) };
 	Cheer.Act[Loser] = { EAct::Once, Clip(TEXT("Wrestling_LayOnBack"), TEXT("Wrestling_LayOnBack_GetUp01")) };
 	Cheer.Act[2] = { EAct::Walk, nullptr, RefPost, 140.0f };
 	Steps.Add(Cheer);
@@ -837,6 +797,7 @@ void AWrestlingMat::BeginStep()
 {
 	using namespace WrestlingMatchDetail;
 	Current = Steps[0];
+	SetCorner(Current.Kit,Current.Att);
 	Steps.RemoveAt(0);
 	StepAge = 0.0f;
 	bStepLive = true;
@@ -1051,7 +1012,7 @@ void AWrestlingMat::BeginStep()
 		{
 			// Held at its last frame: the referee standing as a referee does.
 			const double End = Act.Anim ? Act.Anim->GetPlayLength() : 0.0;
-			PutBody(Who, RootAt(Act.Anim, End).Inverse() * Feet[Who]);
+			PutBody(Who, RootAt(Act.Anim, End).Inverse() * (Who==2 && Current.Kit.Lead ? RefPost : Feet[Who]));
 			PlayOn(Who, Act.Anim, false);
 			if (USkeletalMeshComponent* Mesh = MatchBody(Who))
 			{
@@ -1067,6 +1028,8 @@ void AWrestlingMat::BeginStep()
 		{
 			Body = Who == Current.Anchor ? AnchorBody : PairedBody(Current.Pairing, Who != Current.Att, AnchorBody);
 		}
+		if(Current.Kit.Lead && Who<2)
+			Body=Who==Current.Att?Current.Kit.LeadAt:Current.Kit.OtherAt;
 		PutBody(Who, Body);
 		PlayOn(Who, Act.Anim, Act.Kind == EAct::Loop);
 	}
@@ -1141,7 +1104,7 @@ void AWrestlingMat::TickGround(int32 Who, float Dt)
 	const float Want = static_cast<float>(FMath::Max(0.0, GroundLift[Who] + Worst));
 	GroundLift[Who] = FMath::FInterpTo(GroundLift[Who], Want, Dt, 12.0f);
 	const FVector At = Actor->GetActorLocation();
-	Actor->SetActorLocation(FVector(At.X, At.Y, MatZ + GroundLift[Who]), false, nullptr, ETeleportType::TeleportPhysics);
+	Actor->SetActorLocation(FVector(At.X, At.Y, MatZ + GroundLift[Who] + (RaisedSlot==Who?148.3:0.)), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 int32 AWrestlingMat::AimedAt() const
@@ -1201,6 +1164,8 @@ void AWrestlingMat::SwapAgent(int32 Who)
 
 bool AWrestlingMat::StepDone() const
 {
+	if(Current.Kit.Duration>0) return StepAge>=Current.Kit.Duration;
+	if(Current.Kit.Delay>0 && StepAge<Current.Kit.Delay+Current.Kit.Other->GetPlayLength()) return false;
 	if (StepAge < Current.Hold)
 	{
 		return false;
@@ -1249,7 +1214,7 @@ void AWrestlingMat::TickAttention()
 
 	// WHO LOOKS AT WHOM. Standing between moves and in the test of strength, each wrestler watches
 	// the other's face. In a hold or a throw the clip's own head is the move, so it is left alone.
-	const bool bWatch = bLook && !bFace && (Row == INDEX_NONE || bTos) && Standing(0) && Standing(1);
+	const bool bWatch = !Current.Kit.Lead && bLook && !bFace && (Row == INDEX_NONE || bTos) && Standing(0) && Standing(1);
 	for (int32 Who = 0; Who < 2; ++Who)
 	{
 		const int32 Other = 1 - Who;
@@ -1360,6 +1325,7 @@ void AWrestlingMat::TickMatch(float Dt)
 			}
 		}
 	}
+	CueReaction(MatchBody(1-Current.Att),StepAge,Current.Kit.Delay);
 	TickAttention();
 	if (bStepLive && Current.bCountOnTap && Sign)
 	{

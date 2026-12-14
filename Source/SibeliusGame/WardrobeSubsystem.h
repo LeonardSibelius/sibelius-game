@@ -1,6 +1,10 @@
 // WardrobeSubsystem.h
 //
-// OUTFITS NOBODY WEARS. Walt, 2026-11-13, of Kaia on the wrestling mat: "get rid of that pink
+// The five agents wear the Eclipse kit, including Kaia's separate intro mesh.
+// Arena team colours take precedence during bouts. The original meshes and
+// their baked textures are untouched.
+//
+// Retired clothing. Walt, 2026-11-13, of Kaia on the wrestling mat: "get rid of that pink
 // dress. can you remove it from Kaia opening monologue also?"
 //
 // The dress is Kaia's separate outfit mesh (MHC_Kaia_Outfits) on her MetaHuman blueprint. Her
@@ -17,6 +21,9 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "WardrobeSubsystem.generated.h"
 
+class USkeletalMeshComponent;
+class ULevel;
+
 UCLASS()
 class SIBELIUSGAME_API UWardrobeSubsystem : public UWorldSubsystem
 {
@@ -27,11 +34,15 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 
-	/** Hide any retired outfit on this actor. True when something was hidden. */
-	static bool Undress(AActor* Actor);
+	/** Default to the agent's colours. The mat supplies a slot for contrasting opponents. */
+	static void FitEclipseKit(USkeletalMeshComponent* Body, int32 MatchSlot = INDEX_NONE);
 
 private:
+	static bool ApplyWardrobe(AActor* Actor);
 	void HandleSpawned(AActor* Actor);
+	void HandleLevelAdded(ULevel* Level, UWorld* World);
+
+	FDelegateHandle LevelAddedHandle;
 
 	FDelegateHandle SpawnedHandle;
 	TWeakObjectPtr<UWorld> BoundWorld;

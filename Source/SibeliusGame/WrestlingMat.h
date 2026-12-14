@@ -61,6 +61,7 @@ class SIBELIUSGAME_API AWrestlingMat : public AActor, public IInteractable
 {
 	GENERATED_BODY()
 
+friend class UCrownArenaSubsystem;
 public:
 	AWrestlingMat();
 
@@ -400,9 +401,41 @@ private:
 		FTransform Feet;                       // Walk: where her root bone ends, in the world
 		float Speed = 110.0f;                  // Walk: cm/s
 	};
+	// One choreography for a live bout and the two-agent exhibition. Both roles
+	// are in the pack's mesh space (+Y forward). Kit holds no ownership of clips.
+	struct FKitBeat
+	{
+		UAnimSequence* Lead = nullptr;
+		UAnimSequence* Other = nullptr;
+		FTransform LeadAt = FTransform::Identity;
+		FTransform OtherAt = FTransform::Identity;
+		FVector Corner = FVector::ZeroVector;
+		float Delay = 0.f;
+		float Duration = 0.f;
+		bool bTower = false;
+		bool bHigh = false;
+	};
+	int32 DrawKitMove(bool bPlayer);
+	FString KitName(int32 Index) const;
+	int32 KitSize() const;
+	TArray<FKitBeat> KitSequence(int32 Index, FVector KitAxis);
+	void SetCorner(const FKitBeat& Motion, int32 HighSlot);
+	void CueReaction(USkeletalMeshComponent* Body, float Age, float Delay);
+	void AuditKit();
+	TArray<TWeakObjectPtr<class UStaticMeshComponent>> CornerParts;
+	int32 RaisedSlot = INDEX_NONE;
+	int32 NextKit = 0;
+	int32 PlayerChoice = INDEX_NONE;
+	int32 PlayerDraw = 0;
+	int32 ActiveMove = INDEX_NONE;
+	int32 WatchChoice = INDEX_NONE;
+	bool bKitImpact = false;
+	bool bCheckedKit = false;
+
 	struct FStep
 	{
 		FAct Act[3];
+		FKitBeat Kit;
 		int32 Pairing = -1;     // a paired move: its row in the table of how the pack places the two
 		int32 Att = 0;          // who plays the attacker's half of it
 		int32 Anchor = 0;       // who stays where she is; the other is placed against her
@@ -470,6 +503,7 @@ private:
 	// and covers, the referee counts. A short queue of steps, each placed by the pack's pairing.
 	struct FBoutStep
 	{
+		FKitBeat Kit;
 		class UAnimSequence* Mine = nullptr;   // his body
 		class UAnimSequence* Hers = nullptr;
 		class UAnimSequence* Ref = nullptr;    // the referee, when she has a part
@@ -482,11 +516,11 @@ private:
 		bool bEmbrace = false;                 // the embrace (the pack's back control): arms round the waist
 		bool bFresh = false;                   // a new fight begins here: the meter starts empty
 	};
-	// THE EMBRACE (Walt, 2026-11-26 "a little embracing could add spice", built 2026-12-01): every other
-	// lock-up the winner slips behind and wraps the other up, arms round the waist, a word in the ear;
+	// THE EMBRACE (Walt, 2026-11-26 "a little embracing could add spice", built 2026-12-01): when selected
+	// on a lock-up the winner slips behind and wraps the other up, arms round the waist, a word in the ear;
 	// held, it drags down into the pin; the one held can break free.
 	FString EmbraceLine;
-	int32 LockUpWins = 0;
+
 	// DIFFICULTY: 0 easy, 1 normal, 2 hard (keys 1-3 in the bout, kept in GameUserSettings). Tough()
 	// scales her: her push in the lock-up, her bucking under his pin, how hard she bears down on his.
 	int32 Difficulty = 1;
@@ -589,8 +623,6 @@ private:
 	bool bStepLive = false;
 	int32 Exchange = 0;
 	int32 NextAttacker = 0;
-	TArray<int32, TInlineAllocator<5>> RemainingThrows;
-	int32 LastThrow = INDEX_NONE;
 	int32 MatchWinner = -1;
 	double MatZ = 0.0;
 

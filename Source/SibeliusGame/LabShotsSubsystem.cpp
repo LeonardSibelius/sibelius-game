@@ -73,6 +73,27 @@ bool ULabShotsSubsystem::Tick(float Dt)
 		return true;
 	}
 	Clock += Dt;
+#if !UE_BUILD_SHIPPING
+	// -LabShots=1 -ForestTour records the walk in one forest load.
+	static const bool bForestTour = FParse::Param(FCommandLine::Get(), TEXT("ForestTour"));
+	if (bForestTour && PC->GetPawn() && World->GetMapName().EndsWith(TEXT("L_Forest")))
+	{
+		struct FView { double X,Y,Z,Yaw,Pitch; };
+		static const FView Views[] = {
+			{-207,33339,-1220,-30,4}, {3050,31119,-1365,-53,4},
+			{5160,29716,-1220,-123.43,12}, {10600,24040,-885,-34,3},
+			{20387,15206,-1027,151,8}, {19120,15920,-961,151,2}
+		};
+		for (int32 I=0; I<UE_ARRAY_COUNT(Views); ++I)
+		{
+			const float Start = .22f + 3.f*I;
+			if (Clock < Start || Clock-Dt >= Start) continue;
+			const auto& V = Views[I];
+			PC->GetPawn()->SetActorLocationAndRotation(FVector(V.X,V.Y,V.Z), FRotator(0,V.Yaw,0), false, nullptr, ETeleportType::TeleportPhysics);
+			PC->SetControlRotation(FRotator(V.Pitch,V.Yaw,0));
+		}
+	}
+#endif
 	if (!bCamPlaced && !At.IsEmpty() && Clock >= AtAfter && (PC->GetPawn() || Clock > AtAfter + 5.0f))
 	{
 		bCamPlaced = true;

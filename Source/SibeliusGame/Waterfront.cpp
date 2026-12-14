@@ -5,6 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -49,8 +50,8 @@ namespace WaterfrontDetail   // named, not anonymous: the unity-build rule (Pinb
 		TEXT("There you are. I'm Isla. I've been waiting for you on this pier."),
 		TEXT("This is a golden key. It opens the Sibelius Hotel, on the planet Grok."),
 		TEXT("Keep it with you, all the way to Grok. Open the hotel with it, and I'll be waiting for you there."),
-		TEXT("The way to Grok is through the Sibelius house. Follow the promenade west to the forest path. The house is at the end of it."),
-		TEXT("You have the key. The way to Grok is through the Sibelius house: west along the promenade, then the forest path."),
+		TEXT("Head west to the forest path. Eclipse is on your left, just past the first bend. Keep following the road for the Sibelius house and Grok."),
+		TEXT("You have the key. Go west to the forest path. Eclipse is on the left. The road continues to the Sibelius house."),
 	};
 	constexpr int32 KeyLine = 1;
 
@@ -117,6 +118,7 @@ void UWaterfrontSubsystem::OnWorldBeginPlay(UWorld& World)
 	if (AForestSignpost* Post = World.SpawnActor<AForestSignpost>(AForestSignpost::StaticClass(), Sign, FRotator::ZeroRotator, Spawn))
 	{
 		Post->AddArm(NSLOCTEXT("Waterfront", "SignForest", "FOREST PATH"), Gate);
+		Post->AddArm(NSLOCTEXT("Waterfront","SignEclipse","ECLIPSE"), Gate);
 	}
 	UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla at %.0f,%.0f,%.0f facing %.0f; gate at %.0f,%.0f,%.0f; sign at %.0f,%.0f,%.0f"),
 		Isla.X, Isla.Y, Isla.Z, Facing, Gate.X, Gate.Y, Gate.Z, Sign.X, Sign.Y, Sign.Z);
@@ -154,6 +156,23 @@ void AWaterfrontIsla::BeginPlay()
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Body = GetWorld()->SpawnActor<AActor>(Class, GetActorLocation(), GetActorRotation(), Spawn);
 	if (!Body) return;
+
+	// The sunset is behind Isla. Keep her face and the teal kit readable
+	// from the starting mark, with the light falling off before the decking.
+	USpotLightComponent* Key = NewObject<USpotLightComponent>(this, TEXT("PierPortrait"));
+	Key->SetupAttachment(RootComponent);
+	Key->SetMobility(EComponentMobility::Movable);
+	const FVector From(163.f, -82.f, 196.f);
+	Key->SetRelativeLocationAndRotation(From, (FVector(0.f, 0.f, 124.f) - From).Rotation());
+	Key->SetIntensityUnits(ELightUnits::Candelas);
+	Key->SetIntensity(69.f);
+	Key->SetLightColor(FLinearColor(1.f, .88f, .76f));
+	Key->SetSourceRadius(43.f);
+	Key->SetAttenuationRadius(288.f);
+	Key->SetInnerConeAngle(12.f);
+	Key->SetOuterConeAngle(25.f);
+	Key->SetCastShadows(false);
+	Key->RegisterComponent();
 
 	TArray<USkeletalMeshComponent*> Meshes;
 	Body->GetComponents<USkeletalMeshComponent>(Meshes);
@@ -419,7 +438,7 @@ void AWaterfrontForestGate::BeginPlay()
 
 FText AWaterfrontForestGate::GetInteractionPrompt_Implementation() const
 {
-	return NSLOCTEXT("Waterfront", "GateGo", "[E] Take the forest path to the Sibelius house");
+	return NSLOCTEXT("Waterfront", "GateGo", "[E] Forest path to Eclipse and the Sibelius house");
 }
 
 void AWaterfrontForestGate::Interact_Implementation(AActor* Interactor)

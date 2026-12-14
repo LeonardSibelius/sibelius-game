@@ -21,6 +21,7 @@
 // switched off for the bout, so his hands are drawn where hers can actually meet them.
 
 #include "WrestlingMat.h"
+#include "CrownArena.h"
 #include "SibeliusGame.h"            // LogSibeliusGame
 #include "SibeliusGameCharacter.h"
 #include "WrestleAnimInstance.h"
@@ -97,6 +98,7 @@ namespace WrestleBoutDetail
 
 void AWrestlingMat::BindWrestleKey()
 {
+	if (Crown::Inside(GetWorld())) return;
 	if (!bWrestleKeyBound)
 	{
 		APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
@@ -118,10 +120,7 @@ void AWrestlingMat::BindWrestleKey()
 	{
 		bLabBoutDone = true;
 		BeginPlayerBout(0);
-		if (bDirectPlay && bPlayerBout && !bLabBout)
-		{
-			LockUpWins = 1; // Open with the hip throw, then alternate as usual.
-		}
+
 	}
 }
 
@@ -236,7 +235,8 @@ void AWrestlingMat::BeginPlayerBout(int32 Who)
 	Me->GetCharacterMovement()->DisableMovement();
 	BoutLook = BoutLine.Rotation();
 	Takedowns = 0;
-	LockUpWins = 0;
+	SetCorner({},INDEX_NONE);
+	ActiveMove=INDEX_NONE;
 	bSelfHidden = false;
 	SelfBlockAge = 1.0f;
 	ThreeSign = 0.f;
@@ -449,6 +449,11 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 		}
 	}
 
+	// Select before a lock-up or queue a move for the next one during a pin.
+	const int32 Pick=PlayerChoice==INDEX_NONE?PlayerDraw:PlayerChoice;
+	const int32 Direction=(PC->WasInputKeyJustPressed(EKeys::Right)?1:0)-(PC->WasInputKeyJustPressed(EKeys::Left)?1:0);
+	if(Direction) PlayerChoice=(Pick+Direction+KitSize())%KitSize();
+	if(PC->WasInputKeyJustPressed(EKeys::Down)) PlayerChoice=INDEX_NONE;
 	// THE HOLD.
 	switch (Hold)
 	{
@@ -510,11 +515,10 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 			const bool bHeWins = Balance > 0.0f;
 			Jolt = bHeWins ? 0.5f : 2.0f;
 			Rumble(PC, 1.0f, bHeWins ? 0.3f : 0.6f);
-			// Every other lock-up (the first one too) ends in the embrace rather than the throw.
-			static const bool bLabThrows = FParse::Param(FCommandLine::Get(), TEXT("WrestleThrow"));   // lab: always the throw
-			const bool bEmbrace = !(bLabBout && bLabThrows) && (LockUpWins++ % 2) == 0;
-			UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout: %s the lock-up after %.1f s; the %s."), bHeWins ? TEXT("he wins") : TEXT("she wins"), BoutClock,
-				bEmbrace ? TEXT("embrace") : TEXT("takedown"));
+			const bool bLabThrows=bLabBout && FParse::Param(FCommandLine::Get(), TEXT("WrestleThrow"));
+			ActiveMove=bLabThrows?31:DrawKitMove(true);
+			const bool bEmbrace=ActiveMove==36;
+			UE_LOG(LogSibeliusGame,Display,TEXT("[Wrestle] bout: %s wins with %s"),bHeWins?TEXT("player"):TEXT("agent"),*KitName(ActiveMove));
 			PlanTakedown(bHeWins, bEmbrace);
 		}
 		else if (Balance >= 1.0f || Balance <= -1.0f)
@@ -616,6 +620,10 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 				? FString::Printf(TEXT("%s: \"%s\"      break free: tap W or the mouse button fast   [%s]   ...or don't      leave [E]"), *W[Foe].Name, *EmbraceLine, *Bar)
 				: FString::Printf(TEXT("%s   KICK OUT!  tap W or the mouse button fast   [%s]      leave [E]"), *CountText, *Bar);
 		}
+		if(BoutNow.Kit.Lead)
+		{
+			CueReaction(BoutNow.bHeAttacks?Hers:Me->GetFirstPersonMesh(),HoldAge,BoutNow.Kit.Delay);
+		}
 		// The takedown plays out; the count shows as each tap lands.
 		if (!bBoutSaid && !BoutNow.Say.IsEmpty() && HoldAge >= BoutStepLen * 0.8f)
 		{
@@ -674,6 +682,8 @@ void AWrestlingMat::TickPlayerBout(float Dt)
 	// the embrace or a pin his view is turned away (Walt, 2026-12-01: "i don't see the ... dialog").
 	if (ASibeliusHUD* Hud = Cast<ASibeliusHUD>(PC->GetHUD()))
 	{
+		if(Hold!=EHold::Moves && !Crown::Inside(GetWorld()))
+			BoutPrompt=TEXT("[Left/Right] ")+KitName(PlayerChoice==INDEX_NONE?PlayerDraw:PlayerChoice)+TEXT("   ")+BoutPrompt;
 		if (!BoutPrompt.IsEmpty())
 		{
 			if (NightSky.IsValid())
@@ -1120,8 +1130,16 @@ void AWrestlingMat::PlanTakedown(bool bHeWins, bool bEmbrace)
 	}
 	else
 	{
-		// The throw: the winner's feet carry on, the other is placed by the pack's hip-throw pairing.
-		Add(Paired(TEXT("HipThrow"), Half(true)), Paired(TEXT("HipThrow"), Half(false)), nullptr, ThrowRow, bHeWins, FString());
+		TArray<FKitBeat> Seq=KitSequence(ActiveMove,bHeWins?BoutLine:-BoutLine);
+		if(Seq.IsEmpty())
+		{
+			Add(Paired(TEXT("HipThrow"), Half(true)), Paired(TEXT("HipThrow"), Half(false)), nullptr, ThrowRow, bHeWins, FString());
+		}
+		for(const FKitBeat& S:Seq)
+		{
+			Add(bHeWins?S.Lead:S.Other,bHeWins?S.Other:S.Lead,nullptr,INDEX_NONE,bHeWins,FString());
+			BoutSteps.Last().Kit=S;
+		}
 	}
 	const int32 PinFirst = BoutSteps.Num();
 	// The cover, anchored on the one who is down, as the match does it; the referee comes in.
@@ -1234,7 +1252,7 @@ void AWrestlingMat::BeginBoutStep()
 		{
 			BoutLine = Line.GetSafeNormal();
 		}
-		BoutCentre = FVector(0.5 * (MyAt.X + HerAt.X), 0.5 * (MyAt.Y + HerAt.Y), MatZ);
+		BoutCentre = MatTop() + (FVector(0.5 * (MyAt.X + HerAt.X), 0.5 * (MyAt.Y + HerAt.Y), MatZ)-MatTop()).GetClampedToMaxSize2D(140.);
 		BoutGap = FMath::Clamp(static_cast<float>(Line.Size()), LockGap, SquaredGap);
 		Balance = 0.0f;
 		FoeFix = FVector::ZeroVector;
@@ -1292,6 +1310,12 @@ void AWrestlingMat::BeginBoutStep()
 			MyBody = PairedBody(BoutNow.Row, !BoutNow.bHeAttacks, HerBody);
 		}
 	}
+	SetCorner(BoutNow.Kit,BoutNow.bHeAttacks?INDEX_NONE:Foe);
+	if(BoutNow.Kit.Lead)
+	{
+		MyBody=BoutNow.bHeAttacks?BoutNow.Kit.LeadAt:BoutNow.Kit.OtherAt;
+		HerBody=BoutNow.bHeAttacks?BoutNow.Kit.OtherAt:BoutNow.Kit.LeadAt;
+	}
 	PutHim(MyBody);
 	PutBody(Foe, HerBody);
 	PlayHim(BoutNow.Mine, false);
@@ -1312,6 +1336,11 @@ void AWrestlingMat::BeginBoutStep()
 	}
 	BoutStepLen = FMath::Max(BoutNow.Mine ? BoutNow.Mine->GetPlayLength() : 0.0f, BoutNow.Hers ? BoutNow.Hers->GetPlayLength() : 0.0f);
 	BoutStepLen = FMath::Max(BoutStepLen, 0.3f);
+	if(BoutNow.Kit.Lead)
+	{
+		BoutStepLen=FMath::Max(BoutStepLen,float(BoutNow.Kit.Other->GetPlayLength())+BoutNow.Kit.Delay);
+		if(BoutNow.Kit.Duration>0) BoutStepLen=BoutNow.Kit.Duration;
+	}
 	UE_LOG(LogSibeliusGame, Display, TEXT("[Wrestle] bout step: %s | %s | %s %s"),
 		BoutNow.Mine ? *BoutNow.Mine->GetName() : TEXT("-"), BoutNow.Hers ? *BoutNow.Hers->GetName() : TEXT("-"),
 		BoutNow.Ref ? *BoutNow.Ref->GetName() : TEXT("-"), *BoutNow.Say);

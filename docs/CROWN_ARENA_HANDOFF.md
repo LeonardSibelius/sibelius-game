@@ -1,0 +1,43 @@
+# Crown Arena · December 14, 2026
+
+## Full Fab kit update · December 14, 2026
+
+Walt requested the complete purchased Wrestler Finishers Volume 2 library, including the moves excluded in November. This supersedes the old exclusion list and the earlier single hip throw and back control alternation.
+
+* Press K at ringside for the four-column move list. Use arrows, then Enter to preview with both agents or X to wrestle the selected opponent. K closes without committing. Backspace returns to automatic rotation. Up and Down at ringside change the queued choice. Left and Right at ringside change the opponent.
+* During a bout Left and Right choose a move and Down restores automatic rotation. Win the lock-up to perform it. Lose and the agent performs it. Selection during an active animation affects the next exchange. The original hold, escape and three-count rules still apply. A Boston crab is part of a sequence leading to a cover. There is no separate submission win condition.
+* 44 selectable sequences use the kit's attack, paired, reaction, corner and transition animations. Walk cycles, pin halves, loops, recoveries and referee actions play in context. The 150 clips are not 150 individual finishers. The menu is in Crown. AI City shares the mat and both match systems.
+* Source/SibeliusGame/WrestleMoves.cpp defines the shared sequence builder. WrestlingMatch.cpp drives both agents and has the extended demo spacings, WrestleBout.cpp assigns the player the correct half of each move, and WrestlingMat.h owns shared state. CrownArena.cpp and .h add the move menu and camera framing. Config/DefaultGame.ini also cooks /Game/Wrestler_Finishers_Volume2/Animations/Wrestling_Attack for sixteen attack clips outside Anim_Seq.
+* The arena uses a temporary raised corner aligned to each dive. Targets for the unpaired moves and reaction times are estimates based on sampling the animation data. Check close contact, feet, camera occlusion, body spacing and transitions on different agents. The first-person camera follows the head through the throws. No additional purchased assets.
+* Test in UE 5.7 game mode with -AuditWrestlingKit to inventory local assets and construct all sequences. -WrestleReel in a non-Shipping build runs through the spectator move list without pins for visual review. Omit those flags for normal play. Local captures, survey and backups are in Arena/FullKit under the Codex working directory. No shipping package, commit or Steam upload.
+
+### Regression check
+
+The Development editor build succeeded. The local UE audit loaded 150 of 150 animation assets and constructed 44 choices. All 44 appeared in a spectator run. The player test selected each through the controls against Kaia, alternating player wins at difficulty 1 with AI wins at difficulty 3. Victory Jump needed more time than the scripted E exit allowed and was checked again separately. Each selection reached a scored pin in the combined logs. This tests one role per choice, not every agent, role or camera angle. Close-ups can briefly clip or obscure the action. Transitions between separately authored moves can snap, especially when setting up the corner and cover.
+
+From Arena/FullKit, run python C:/Users/wpark/projects/sibelius-game/Tools/Scripts/verify_crown_moves.py coverage/lab.log fullbout/lab.log finale/lab.log to check the inventory, sequence names and scores. The output folder includes Crown-Move-Tests.csv, Crown-Moves.png and Crown-Frog-Splash.png. The original 18-second preview predates the extended kit.
+
+## Local build
+
+UE 5.7, C:/Users/wpark/projects/sibelius-game. The current working tree contains other in-progress work and untracked assets. Keep them. No commit, packaging, upload or Steam changes. The old 2.14.0 executable predates Crown. The local build target is SibeliusGameEditor Win64 Development. Preview launchers in C:/Users/wpark/Documents/Codex/2026-12-11/i/outputs use separate user directories.
+
+* Play-Crown-Arena.cmd starts the match directly at /Game/Maps/Crown/L_CrownArena in game mode. Home leads out to the forest.
+* Play-Waterfront.cmd starts the journey. Through the forest gate, follow the lamps past Eclipse. The arena is about 120 m farther along, on the right. At the gold crown walk up the lit ramp and press E at the doors. On leaving, turn right when you reach the road for the house. All entertainment stops are optional.
+* Ringside starts with a match in progress. Left and Right cycle the opponent named on the gold button, X wrestles them in first person, C changes the camera, H toggles the arena overlay. Hold W or the left mouse button to push. Tap repeatedly to resist a pin or keep one. 1, 2, 3 change difficulty during a bout. E returns to ringside. Home exits from either view.
+* Score one three-count against each of Kaia, Nyra, Isla, Aisling and Elise to become Crown Champion. Gold underlines show opponents beaten. Credit lasts through rematches and changes of opponent within one visit. Exiting the arena resets progress. There is no permanent reward yet.
+
+## Implementation
+
+- Source/SibeliusGame/CrownArena.h and .cpp own the transient venue, world subsystem, ringside camera, selection, PIN ALL FIVE progress, HUD and live sound. CrownSet.cpp builds the exterior and interior with instanced geometry. The audience is stylized silhouettes with animated phone lights. They have no individual AI.
+- The forest site is centered on road sample 1045 near (14388,22865,-885) yaw 89.2. The arena sits in local +X. Only instances rooted in the building and approach footprint are removed at runtime. No L_Forest or kit asset edits. ForestHouseEntrance.cpp and EclipseClub.cpp update the hint and direction sign. SibeliusGameGameMode.cpp handles FromCrown on return.
+- SibeliusHUD.cpp, SibeliusGameCharacter.cpp and DancerAgentSubsystem.cpp isolate arena controls from story input and the roaming cast. WrestlingMat.h, WrestleBout.cpp and WrestleEclipse.cpp integrate the existing AI City paired-match system. Only Crown uses a large sky and continuous distant match presentation. AI City retains its X binding. The current move list supersedes the original two-move alternation. Scoring listens for the existing EclipseCount three-count event via GloryAge. If the pin implementation changes, update this connection too.
+- Keep all Content/Maps/Crown files and Config/DefaultGame.ini cook entries. They also depend on the existing Maps/Eclipse, Genesis, wardrobe, MetaHuman and animation assets. Tools/Scripts/Crown/score.py uses numpy and scipy to synthesize TheCrown, RingBell and Ovation alongside the script. arena_assets.py uses ../Eclipse/paint.py. Run with UE's Python commandlet and -AllowCommandletAudio -AudioMixer -nullrhi to generate missing assets. Sound imports and the map are skipped if already present. The imported .uasset files contain the playable audio.
+- Test profile directories, source backups and lab logs live under C:/Users/wpark/Documents/Codex/2026-12-11/i/Arena. Use the project source for further edits. Do not rerun the staging installer after editing the project.
+
+## Verification
+
+UE offscreen tests used temporary profiles. The forest test walked from the road to the door, entered L_CrownArena with E and returned with Home. The player faced the road on the landing. In the direct test two Right presses selected Isla, X entered the bout, W pushed and E restored the spectator camera. A second run used difficulty 1 and repeated X, W, E, Right across all five opponents. The logs recorded 1/5 through 5/5 and the title remained visible after changing the selected opponent. See Crown-Champion.png.
+
+Crown-Arena.mp4 is an edited preview of real Unreal footage with a separate mix of the arena audio. The game plays the track and event effects independently. As in the earlier mat, the first-person throws can bring hands and shoulders very close to the camera. Next playtest should check difficulty, camera comfort, crowd detail and any hitches on first loading a new MetaHuman. A packaged Shipping test of the complete route is still needed before release.
+
+Final regression tests also scored two wins against Kaia and one loss. Only the first win advanced the challenge. A separate run used the Unreal audio mixer with muted output. The music component reported playing and both sound effects loaded. Balance by ear still needs a listening pass. Final entrance and interior stills show a slightly refined opening angle and curved exterior compared with the video. Unreal logs still show the pre-existing EDBase bool initialization message and a MERIDIAN theatre material warning in the forest. No arena shader failures observed.

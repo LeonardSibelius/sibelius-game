@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SibeliusGameGameMode.h"
+#include "CrownArena.h"
+#include "EclipseClub.h"
 #include "ForestHouseEntrance.h"
 #include "Waterfront.h"
 #include "SibeliusHUD.h"
@@ -76,12 +78,12 @@ AActor* ASibeliusGameGameMode::ChoosePlayerStart_Implementation(AController* Pla
 				// From the waterfront's forest gate: the far end of the road to the house (Walt,
 				// 2026-12-13: "the forest has a long path to the house"). Nothing is placed in the
 				// forest map (gitignored kit work), so the start is made here, where the road is.
-				if (Tag == SibeliusWaterfront::ForestArrivalTag)
+				if (Tag == SibeliusWaterfront::ForestArrivalTag || Tag == Eclipse::ReturnTag || Tag == Crown::Arrival)
 				{
 					FActorSpawnParameters Spawn;
 					Spawn.ObjectFlags |= RF_Transient;
 					Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-					const FTransform At = SibeliusWaterfront::ForestArrival();
+					const FTransform At = Tag == Crown::Arrival ? Crown::Outside() : Tag == Eclipse::ReturnTag ? Eclipse::ReturnSpot() : SibeliusWaterfront::ForestArrival();
 					if (ATargetPoint* Start = GetWorld()->SpawnActor<ATargetPoint>(ATargetPoint::StaticClass(), At, Spawn))   // no capsule to nudge him
 					{
 						return Start;
