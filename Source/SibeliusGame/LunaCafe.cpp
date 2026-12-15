@@ -216,6 +216,7 @@ void ALunaCafe::Tick(float Dt)
         else if (Course == ECourse::Question && (First || Second))
         {
             bHome = First;
+            if (auto* P = UProgressionSubsystem::Get(this)) P->RememberLuna(bHome);
             Course = ECourse::Answer;
         }
         else if (PC->WasInputKeyJustPressed(EKeys::E) || PC->WasInputKeyJustPressed(EKeys::Enter))

@@ -450,3 +450,15 @@ go.
 
 **Lesson worth keeping: `IsComponentTickEnabled()` is not evidence that anything ticks.**
 A counter is. Adding one is what turned three rounds of guessing into an answer.
+
+## Sibelius Hotel, 15 December 2026
+
+Isla uses the Luna Cafe voice, Ivanna - Expressive, Articulate and Bold, Eleven v3 at stability 0.5. The single generation with two takes used 765 credits. The original Downloads files start with `ElevenLabs_2026-12-15T23_17_51`. The copy ending in (1) is version 1. Local edits in the Codex workspace are under `Hotel` in `Take1.mp3`, `Take2.mp3` and `voice.py`. Version 1 supplies stars and make. Version 2 supplies all other new lines. The source clips are mono 44.1 kHz MP3s matched near -19 LUFS. The toast is the existing `dancer_luna_isla_toast` pair.
+
+Keep the ten `Tools/Audio/dancer_hotel_isla_*.mp3` files. Their ten SoundWaves and ten matching `_face` AnimSequences live under `Content/Audio/Dancers`, which git ignores and DefaultGame.ini always cooks. To rebuild on Walt's PC, close the editor and run the command in `docs/LUNA_CAFE_HANDOFF.md` from the project root with this selection instead of the Luna glob.
+
+```powershell
+$env:SIB_VOICE = (Get-ChildItem 'Tools/Audio/dancer_hotel_isla_*.mp3').BaseName -join ','
+```
+
+The local bake log `Hotel/bakehotel.log` ends its Python run with `###VOICEFACE### OK`. All ten performances have 71 to 76 moving mouth curves and jaw ranges of 0.40 to 0.67. The animation durations are 0.04 to 0.06 seconds shorter than the padded audio. Head motion is disabled so that the suite poses control eye contact. The per-line caption, delay and asset mapping is in `AHotelSuite::EveningLine`. See `docs/SIBELIUS_HOTEL.md` for play and capture instructions.

@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Kismet/GameplayStatics.h"   // OpenLevel (-LabMap)
 #include "UnrealClient.h"   // FScreenshotRequest
 #include "Camera/CameraActor.h"
 #include "GameFramework/Pawn.h"
@@ -20,6 +21,8 @@ void ULabShotsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	FParse::Value(FCommandLine::Get(), TEXT("LabShots="), Every);
 	FParse::Value(FCommandLine::Get(), TEXT("LabShotsAfter="), After);
 	FParse::Value(FCommandLine::Get(), TEXT("LabAtAfter="), AtAfter);
+	FParse::Value(FCommandLine::Get(), TEXT("LabMap="), Map);
+	FParse::Value(FCommandLine::Get(), TEXT("LabMapAfter="), MapAfter);
 	bShowUI = FParse::Param(FCommandLine::Get(), TEXT("LabUI"));
 	FParse::Value(FCommandLine::Get(), TEXT("LabTurn="), Turn);
 	FParse::Value(FCommandLine::Get(), TEXT("LabAt="), At, false);   // false: keep the commas
@@ -73,6 +76,13 @@ bool ULabShotsSubsystem::Tick(float Dt)
 		return true;
 	}
 	Clock += Dt;
+	if (!Map.IsEmpty() && Clock >= MapAfter)
+	{
+		const FName Level(*Map);
+		Map.Reset();   // once
+		UGameplayStatics::OpenLevel(World, Level);
+		return true;
+	}
 #if !UE_BUILD_SHIPPING
 	// -LabShots=1 -ForestTour records the walk in one forest load.
 	static const bool bForestTour = FParse::Param(FCommandLine::Get(), TEXT("ForestTour"));

@@ -76,6 +76,12 @@ public:
 	void EndDinnerSpeech();
 	FVector DinnerFace() const;
 	void DinnerLook(const FVector& Eye, float Time, float Mood);
+	// A hotel guest uses the same face, clothes and voice, without the pier interaction.
+	bool JoinSuite();
+	void SuiteMark(FVector Feet, double Yaw, bool bSeated);
+	FVector SuiteFace() const;
+	void SuitePose(const FVector& Eye, float Time, float Smile, float Hold, float Closed);
+
 
 	virtual void Interact_Implementation(AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation() const override;
@@ -90,6 +96,7 @@ private:
 	FTransform PierTransform;
 	UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Portrait;
 	bool bAtDinner = false;
+	bool bSuiteGuest = false, bSuiteSeated = false;
 	bool bDinnerFacePlaying = false;
 	void GiveKey();
 	bool BeginSpeech();   // false when there is no recording on this machine

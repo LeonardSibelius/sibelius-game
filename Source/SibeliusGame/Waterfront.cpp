@@ -306,13 +306,14 @@ void AWaterfrontIsla::EndPlay(const EEndPlayReason::Type Reason)
 
 FText AWaterfrontIsla::GetInteractionPrompt_Implementation() const
 {
-	return bSpeaking ? FText::GetEmpty()
+	return (bSpeaking || bSuiteGuest) ? FText::GetEmpty()
 	     : bTalking ? NSLOCTEXT("Waterfront", "IslaNext", "[E] Next")
 	                : NSLOCTEXT("Waterfront", "IslaTalk", "[E] Talk to Isla");
 }
 
 void AWaterfrontIsla::Interact_Implementation(AActor* Interactor)
 {
+	if (bSuiteGuest) return;
 	if (bSpeaking)
 	{
 		EndSpeech();   // [E] skips to the end of the recording; the key is still his
@@ -368,6 +369,83 @@ void AWaterfrontIsla::GiveKey()
 	{
 		bKeyBannerDue = true;
 		UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla gave the golden key"));
+	}
+}
+
+bool AWaterfrontIsla::JoinSuite()
+{
+	if (!IsValid(Body) || !IsValid(BodyMesh) || !IsValid(Face)) return false;
+	bSuiteGuest = true;
+	bAtDinner = true; // permits the shared voice + face playback, blocks the pier flow
+	Presence->SetCollisionResponseToChannel(ECC_Visibility,ECR_Ignore);
+	Body->SetActorEnableCollision(false);
+	if (Portrait)
+	{
+		Portrait->SetIntensity(15.f);
+		Portrait->SetLightColor(FLinearColor(1.f,.82f,.68f));
+	}
+	BodyMesh->SetAnimInstanceClass(UWrestleAnimInstance::StaticClass());
+	SuiteMark(GetActorLocation(),GetActorRotation().Yaw,false);
+	return true;
+}
+
+void AWaterfrontIsla::SuiteMark(FVector Feet, double Yaw, bool bSeated)
+{
+	if (!bSuiteGuest || !IsValid(BodyMesh)) return;
+	SetActorLocationAndRotation(Feet,FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+	auto* Clip = LoadObject<UAnimSequence>(nullptr,bSeated ?
+		TEXT("/Game/Characters/Retargeting/Anims/Idle/Luna_Seat.Luna_Seat") : WaterfrontDetail::IdleAnim);
+	if (Clip)
+	{
+		BodyMesh->SetAnimation(Clip);
+		BodyMesh->Play(true);
+		BodyMesh->SetPlayRate(bSeated ? .92f : .78f);
+		bSuiteSeated = bSeated;
+	}
+	if (IsValid(Body))
+	{
+		TArray<UGroomComponent*> Grooms;
+		Body->GetComponents(Grooms);
+		for (auto* Groom : Grooms) Groom->ResetSimulation();
+	}
+}
+
+FVector AWaterfrontIsla::SuiteFace() const
+{
+	const FVector Estimate = GetActorLocation()+FVector(0,0,bSuiteSeated ? 119 : 158);
+	const FVector Actual = WaterfrontDetail::FacePoint(Face,Estimate);
+	return FVector::DistSquared(Actual,Estimate) < 32*32 ? Actual : Estimate;
+}
+
+void AWaterfrontIsla::SuitePose(const FVector& Eye, float Time, float Smile, float Hold, float Closed)
+{
+	auto* Anim = BodyMesh ? Cast<UWrestleAnimInstance>(BodyMesh->GetAnimInstance()) : nullptr;
+	if (!Anim) return;
+	DinnerLook(Eye,Time,Smile);
+	// The seated glance at the menu is much too deep at arm's length.
+	const float Drift=FMath::Sin(Time*1.35f);
+	Anim->SetLook(Eye+GetActorRightVector()*(1.3f*Drift)+FVector(0,0,1.5),.98f);
+	if (Closed>0.f)
+	{
+		Anim->SetLook(Eye,1.f);
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeBlinkL"),Closed);
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeBlinkR"),Closed);
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthPurseUL"),Closed*.27f);
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthPurseUR"),Closed*.27f);
+	}
+	else
+	{
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthPurseUL"),0);
+		Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthPurseUR"),0);
+	}
+	// Her hands travel toward the two shoulders on either side of the first-person lens.
+	const FVector F=GetActorForwardVector(), R=GetActorRightVector(), Z=FVector::UpVector;
+	for(int32 Side=0; Side<2; ++Side)
+	{
+		const double Out=Side ? 1. : -1.;
+		const FVector Target=GetActorLocation()+F*43.+R*(Out*22.)+Z*(132.+2.*FMath::Sin(Time*1.9f));
+		Anim->SetReach(Side,Target,Hold);
+		Anim->SetHandAim(Side,F-Z*.24,-Out*R,Hold);
 	}
 }
 

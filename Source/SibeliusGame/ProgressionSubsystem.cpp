@@ -246,6 +246,14 @@ void UProgressionSubsystem::RaiseStat(FName Key, int32 Value)
 	}
 }
 
+// A return to Luna can change the promise. Reuse the existing new-game/save lifecycle.
+void UProgressionSubsystem::RememberLuna(bool bLamp)
+{
+	const FName Lamp(TEXT("Luna.Lamp")), Tide(TEXT("Luna.Tide"));
+	const int32 Removed = State.ClaimedGrants.Remove(bLamp ? Tide : Lamp);
+	if (State.Claim(bLamp ? Lamp : Tide) || Removed) SaveNow();
+}
+
 bool UProgressionSubsystem::ClaimOneTimeGrant(FName GrantKey)
 {
 	if (!State.Claim(GrantKey))

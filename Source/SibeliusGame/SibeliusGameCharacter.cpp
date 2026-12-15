@@ -316,6 +316,12 @@ void ASibeliusGameCharacter::ScheduleOpeningTicket()
 		return;   // headless / no save — nothing to schedule
 	}
 
+	// A direct Grok visit, including the suite preview, must leave the assignment for the house.
+	if (GetWorld() && UWorld::RemovePIEPrefix(GetWorld()->GetMapName()) == TEXT("L_Grok"))
+	{
+		return;
+	}
+
 	/* Not on the waterfront or in the forest (2026-12-13): the game begins there now, and her memo
 	   about the legacy system landed on the pier while Isla was talking. It waits, unclaimed, for
 	   the living room, where the job is. */

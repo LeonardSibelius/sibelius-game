@@ -70,6 +70,7 @@ public:
 
 	/** Everything recorded for one level, in the order it was built. */
 	TArray<FGeneratedSiteRecord> GeneratedSitesForLevel(FName LevelName) const;
+	void RememberLuna(bool bLamp);
 	bool ClaimOneTimeGrant(FName GrantKey);  // claim-and-save; false if already claimed
 
 	// --- Purchases (FUN-3, the cauldron shop) ---

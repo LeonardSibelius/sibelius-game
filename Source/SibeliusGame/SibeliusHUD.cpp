@@ -35,6 +35,7 @@
 #include "Spaceport.h"                        // A1: the city chain reads the pad's own state
 #include "SupplyCounter.h"                    // A1: "has he shopped" is a saved grant
 #include "DancerAgentComponent.h"             // A1: GrokTalkedGrant ends the Grok banner
+#include "HotelSuite.h"
 #include "GrokEndingSubsystem.h"              // A2: the banner keeps out of the credits' way
 
 // FUN-8: default OFF now that the player has real surfaces (Tab menu, sauce
@@ -149,6 +150,10 @@ void ASibeliusHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (Canvas && ALunaCafe::DrawDinner(this, Canvas->SizeX, Canvas->SizeY)) return;
+	if (const auto* Ending = GetWorld()->GetSubsystem<UGrokEndingSubsystem>())
+	{
+		if (Canvas && IsValid(Ending->GetSuite()) && Ending->GetSuite()->Draw(this,Canvas->SizeX,Canvas->SizeY)) return;
+	}
 	if (Crown::Inside(GetWorld()))
 	{
 		if (auto* Arena = GetWorld()->GetSubsystem<UCrownArenaSubsystem>())
@@ -870,6 +875,11 @@ FString ASibeliusHUD::CityObjective() const
 	if (Map.Contains(TEXT("Grok")))
 	{
 		const UProgressionSubsystem* Progression = UProgressionSubsystem::Get(this);
+		const auto* Hotel = W->GetSubsystem<UGrokEndingSubsystem>();
+		if (Hotel && IsValid(Hotel->GetSuite()) && Hotel->GetSuite()->AtHotel(W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr))
+		{
+			return TEXT("[K] Sky Suite     [O] Office");
+		}
 		if (!Progression || !Progression->HasClaimedGrant(UDancerAgentComponent::GrokTalkedGrant))
 		{
 			return TEXT("Nyra is waiting. [E] to talk.");
@@ -879,7 +889,7 @@ FString ASibeliusHUD::CityObjective() const
 		{
 			if (Ending->IsHotelGenerated())
 			{
-				return TEXT("Explore the Sibelius Hotel ahead of Nyra.     [O] office");
+				return TEXT("Sky Suite near hotel entrance   [K]");
 			}
 			if (Ending->IsHotelGenerating()) { return TEXT("The Sibelius Hotel is rising..."); }
 			if (Ending->IsRunning())

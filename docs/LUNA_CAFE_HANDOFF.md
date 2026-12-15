@@ -5,19 +5,19 @@ Optional dinner with Isla in First Light. Local UE 5.7 Development Editor build 
 ## Play
 
 - Start at the pier in L_FirstLight. Speak to Isla with E and accept the golden key. An existing save with Waterfront.GoldenKey works as well. Follow the lights toward the clock tower on the left as you come ashore. Face the red TABLE FOR TWO doors and press E. You can also skip dinner and take the road west.
-- Choose a shared main with 1 or 2. Press E to continue. Pick the light or the sound of the harbor with 1 or 2. Press E for a toast, coffee and finally the promenade. Space toggles the wide shot. Backspace leaves early. The meal can be repeated. Choices change this conversation only.
+- Choose a shared main with 1 or 2. Press E to continue. Pick the light or the sound of the harbor with 1 or 2. Press E for a toast, coffee and finally the promenade. Space toggles the wide shot. Backspace leaves early. The meal can be repeated. The meal choice stays at dinner. The lamp or tide answer also sets the atmosphere of the Sky Suite on Grok.
 - On Walt's PC the preview launchers are in C:/Users/wpark/Documents/Codex/2026-12-11/i/outputs. Play-Waterfront.cmd starts at the pier. Play-Luna-Cafe.cmd uses a separate local profile and the development-only -LabLuna shortcut at the door. Both require a built SibeliusGameEditor.
 
 ## Implementation
 
 - Source/SibeliusGame/Waterfront.cpp spawns ALunaCafe and passes the actual pier Isla. The invitation is text following the existing speech. TakeSeat, DinnerLook and ReturnToPier move and restore her, switch body animation and drive glances, smiles and blinks.
 - LunaCafe.cpp builds the room on the first visit, above the doors in the Exchange at (76,554,615). The window faces the real harbor. The player stays at the door with input suspended while the first-person table camera owns the view. Leave restores control and the previous camera. SibeliusHUD.cpp switches to the dinner card for this camera only.
-- The scene is seated. Every Isla line has recorded audio, MetaHuman lip sync and captions. Player replies remain selectable text. There is no free walking or physical eating yet. The lamp and recording are narrative possibilities for a future hotel callback. No new save fields.
+- The scene is seated. Every Isla line has recorded audio, MetaHuman lip sync and captions. Player replies remain selectable text. There is no free walking or physical eating yet. The hotel now remembers the lamp or tide using the existing grant set. Its balcony scene reuses the Luna toast and face performance. See SIBELIUS_HOTEL.md.
 - Keep the local RestaurantScene, Scene_Banquet, Isla MetaHuman and waterfront assets. Config/DefaultGame.ini adds cook roots. The seated loop lives in the already cooked Idle directory. Check the Shipping cook, menu input, music levels and both exits before deploying.
 
 ## Fully voiced dinner
 
-There are ten recordings including the original name reveal. A single visit plays seven. Pick either meal and either answer independently. The fish and chicken lines follow the meal. The lamp and tide lines, including their matching coffee endings, follow the hotel answer. The toast and the name reveal are shared. These are story choices only. They do not change identity, grant powers or write to progression.
+There are ten recordings including the original name reveal. A single visit plays seven. Pick either meal and either answer independently. The fish and chicken lines follow the meal. The lamp and tide lines, including their matching coffee endings, follow the hotel answer. The toast and the name reveal are shared. The hotel answer saves one of `Luna.Lamp` and `Luna.Tide` in progression. A repeat visit can change it. Neither answer changes identity or powers. See SIBELIUS_HOTEL.md.
 
 LunaCafe.cpp maps each course to one recording in DinnerRecording. QueueLine cancels the last performance and lowers the piano. UpdateLine starts a single clip after the camera settles, then restores idle and music. Answering early interrupts speech. Wide view keeps the performance running. E during the reveal skips to the coffee response. Backspace leaves at any time. Waterfront.cpp uses the same seated Isla and restores her face on return to the pier. The reveal has timed caption cues for the original 13.48 s take. Retime those if replacing it.
 

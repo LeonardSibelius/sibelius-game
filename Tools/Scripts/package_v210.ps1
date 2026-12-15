@@ -333,6 +333,38 @@ foreach ($name in "Food_Fish_Mackerel_Smoked_01","Food_Fruit_Lemon_Fresh_01","Fo
 foreach ($name in "Timber","Velvet","Brass","Copper","Iron","Room","Ivory","Bulb") {
   $checks["cafe surface $name"] = "$cooked\Developers\wpark\Waterfront\M_$name.uasset"
 }
+# 2.18.0 (Astra): the Sky Suite on Grok and the evening with Isla. Built at run time, all loaded by name.
+foreach ($name in "key","lamp","tide","dance","kiss","stars","coffee","make","pier","goodnight") {
+  $checks["suite voice $name"] = "$cooked\Audio\Dancers\dancer_hotel_isla_$name.uasset"
+  $checks["suite face $name"] = "$cooked\Audio\Dancers\dancer_hotel_isla_${name}_face.uasset"
+}
+foreach ($name in "Gold","Midnight","Porcelain","Topaz","Pearl","Inlay","Teal","Stone","Orbit") {
+  $checks["suite finish $name"] = "$cooked\SibeliusSuite\M_$name.uasset"
+}
+$checks["the harbor tide"] = "$cooked\SibeliusSuite\HarborTide.uasset"
+$checks["the Sibelius Hotel"] = "$cooked\Maps\L_SibeliusHotel_Generated.umap"
+$checks["Grok"] = "$cooked\Maps\L_Grok.umap"
+foreach ($rel in "ElvenArchitecture\Meshes\SM_PL_GoldenTree",
+                 "ElvenArchitecture\Meshes\SM_PL_Lantern3",
+                 "ElvenArchitecture\Meshes\SM_big_ElvenCompPart_Tower1",
+                 "HouseFurniture\Meshes\SM_BedTable_A1\SM_BedTable_A1",
+                 "HouseFurniture\Meshes\SM_Bed_A1",
+                 "HouseFurniture\Meshes\SM_Chair_B1",
+                 "HouseFurniture\Meshes\SM_Curtains_A1",
+                 "HouseFurniture\Meshes\SM_Globe_A1",
+                 "HouseFurniture\Meshes\SM_HousePlant_A1",
+                 "HouseFurniture\Meshes\SM_Lamp_A1",
+                 "HouseFurniture\Meshes\SM_Lamp_C1",
+                 "HouseFurniture\Meshes\SM_Ship_A1",
+                 "HouseFurniture\Meshes\SM_Sofa_A1\SM_Sofa_A3",
+                 "MagicianLabatory\Source\Props\Carpet\SM_Carpet",
+                 "MagicianLabatory\Source\Props\Carpet2\SM_Carpet2",
+                 "Olympus\Chandellier\SM\SM_Chandellier_SM_Chandellier_body",
+                 "Olympus\Column\SM\SM_Column_SM_Column_body",
+                 "RestaurantScene\Meshes\SM_CoffeMug",
+                 "RestaurantScene\Meshes\SM_Winebottle_2") {
+  $checks["suite prop $rel"] = "$cooked\$rel.uasset"
+}
 $missing = 0
 foreach ($k in $checks.Keys) {
   if (Test-Path $checks[$k]) { Write-Output "OK      $k" }

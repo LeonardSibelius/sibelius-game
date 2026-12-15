@@ -1,6 +1,7 @@
 // GrokEndingSubsystem.cpp — see the header for why this is a subsystem and not an actor.
 
 #include "GrokEndingSubsystem.h"
+#include "HotelSuite.h"
 
 #include "SibeliusGame.h"                  // LogSibeliusGame
 #include "SibeliusHUD.h"                   // ShowMemoir / ShowBanner — the two text channels
@@ -176,6 +177,7 @@ FString UGrokEndingSubsystem::DoorsCard() const
 	   tell. */
 	// No [G] line since 2026-11-09: the hotel builds itself on arrival, and G makes films.
 	FString Card;
+	if (IsValid(Suite)) Card += TEXT("[K]   the Sky Suite at the hotel entrance\n");
 	Card += TEXT("[O]   the office, one more time\n");
 	Card += TEXT("[N] [N]   begin again");
 	return Card;
@@ -315,6 +317,14 @@ void UGrokEndingSubsystem::HotelLoaded()
 void UGrokEndingSubsystem::HotelShown()
 {
 	bHotelGenerated = true;
+	if (!IsValid(Suite) && GetWorld())
+	{
+		FActorSpawnParameters Spawn;
+		Spawn.ObjectFlags |= RF_Transient;
+		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FVector Zenith = HotelTransform.TransformPosition(FVector(2400,705,0)) + FVector(0,0,9200);
+		Suite = GetWorld()->SpawnActor<AHotelSuite>(AHotelSuite::StaticClass(),Zenith,FRotator::ZeroRotator,Spawn);
+	}
 	StartFireworks();
 	if (UProgressionSubsystem* Progression = bHotelPreview ? nullptr : UProgressionSubsystem::Get(this))
 	{
@@ -526,6 +536,14 @@ void UGrokEndingSubsystem::AdvanceClosing()
 	UWorld* World = GetWorld();
 	if (!World)
 	{
+		return;
+	}
+
+	// Keep the next memoir card for the player's return from the private suite.
+	if (IsValid(Suite) && Suite->IsInside())
+	{
+		World->GetTimerManager().SetTimer(ClosingTimer, this,
+			&UGrokEndingSubsystem::AdvanceClosing, 1.f, false);
 		return;
 	}
 

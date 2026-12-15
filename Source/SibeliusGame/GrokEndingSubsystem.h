@@ -91,6 +91,7 @@ public:
 
 	/** sib.Fireworks.Restart: relight the show with the current sib.Fireworks.* settings. */
 	void RestartFireworks();
+	class AHotelSuite* GetSuite() const { return Suite; }
 	bool IsHotelGenerated() const { return bHotelGenerated; }
 	bool IsHotelGenerating() const { return bHotelRequested && !bHotelGenerated; }
 
@@ -143,6 +144,7 @@ private:
 	UFUNCTION() void HotelShown();
 	UPROPERTY(Transient) TObjectPtr<class ULevelStreamingDynamic> HotelLevel;
 	bool bHotelRequested = false;
+	UPROPERTY(Transient) TObjectPtr<class AHotelSuite> Suite;
 	bool bHotelGenerated = false;
 	bool bHotelPreview = false;
 
