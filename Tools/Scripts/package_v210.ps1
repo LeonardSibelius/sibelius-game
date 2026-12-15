@@ -313,6 +313,26 @@ $checks["the fireflies"] = "$cooked\Genesis\M_WrestleMote.uasset"
 foreach ($name in "Wrestling_Attack_Kick01","Wrestling_Attack_LegDrop01","Wrestling_Attack_Punch06") {
   $checks["attack clip $name"] = "$cooked\Wrestler_Finishers_Volume2\Animations\Wrestling_Attack\$name.uasset"
 }
+# 2.17.0 (Astra): dinner with Isla at the Luna Cafe. The room is built at run time, so everything in it is
+# loaded by name: her ten lines and their faces, her seat, the song, the table and the food.
+foreach ($name in "dancer_luna_isla","dancer_luna_isla_menu","dancer_luna_isla_fish","dancer_luna_isla_chicken",
+                  "dancer_luna_isla_question","dancer_luna_isla_lamp","dancer_luna_isla_tide","dancer_luna_isla_toast",
+                  "dancer_luna_isla_coffee_lamp","dancer_luna_isla_coffee_tide") {
+  $checks["dinner voice $name"] = "$cooked\Audio\Dancers\$name.uasset"
+  $checks["dinner face $name"] = "$cooked\Audio\Dancers\${name}_face.uasset"
+}
+$checks["Isla's seat at dinner"] = "$cooked\Characters\Retargeting\Anims\Idle\Luna_Seat.uasset"
+$checks["the dinner song"] = "$cooked\Luna\LastTable.uasset"
+foreach ($name in "SM_Plate","SM_Fork","SM_Knife","SM_CoffeMug","SM_PlantPot","SM_Winebottle_2","SM_Shaker_Pepper","SM_Shaker_Salt") {
+  $checks["cafe $name"] = "$cooked\RestaurantScene\Meshes\$name.uasset"
+}
+foreach ($name in "Food_Fish_Mackerel_Smoked_01","Food_Fruit_Lemon_Fresh_01","Food_Meat_Chicken_Leg_Roasted_01",
+                  "Food_Fruit_Grape_Red_Bunch_01","His_Ban_Bread_Round_Fresh_05") {
+  $checks["dinner $name"] = "$cooked\Scene_Banquet\Assets\Megascans\3D_Assets\$name\SM_$name.uasset"
+}
+foreach ($name in "Timber","Velvet","Brass","Copper","Iron","Room","Ivory","Bulb") {
+  $checks["cafe surface $name"] = "$cooked\Developers\wpark\Waterfront\M_$name.uasset"
+}
 $missing = 0
 foreach ($k in $checks.Keys) {
   if (Test-Path $checks[$k]) { Write-Output "OK      $k" }

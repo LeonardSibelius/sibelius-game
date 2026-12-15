@@ -1,3 +1,5 @@
+**15 December 2026 update**  See [Luna Cafe dinner with Isla](LUNA_CAFE_HANDOFF.md) for the optional dinner at the clock tower after the pier greeting.
+
 **14 December 2026 update**  See [Eclipse nightclub handoff](ECLIPSE_CLUB_HANDOFF.md) for the open forest club, current route, gameplay and testing. The earlier waterfront nightclub entrance described below is now Luna Cafe.
 
 # First Light • Sibelius waterfront • 13 December 2026

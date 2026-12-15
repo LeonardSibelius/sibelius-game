@@ -1,6 +1,9 @@
 // Waterfront.cpp - see header.
 
 #include "Waterfront.h"
+#include "LunaCafe.h"
+#include "WrestleAnimInstance.h"
+#include "GroomComponent.h"
 
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraActor.h"
@@ -63,8 +66,8 @@ namespace WaterfrontDetail   // named, not anonymous: the unity-build rule (Pinb
 		TEXT("There you are, Walt. I'm Isla. I've been waiting for you."),
 		TEXT("This golden key is yours. It opens a room at the Sibelius Hotel, far from here, on a planet called Grok."),
 		TEXT("Keep it with you, the whole way. And when you finally open that door, I'll be there."),
-		TEXT("Head west to the forest path. Eclipse is on your left, just past the first bend. Keep following the road for the Sibelius house and Grok."),
-		TEXT("You have the key. Go west to the forest path. Eclipse is on the left. The road continues to the Sibelius house."),
+		TEXT("Come have dinner with me at Luna, under the clock tower. Or head west to the forest path. Follow it past Eclipse to the Sibelius house."),
+		TEXT("Dinner at Luna? Follow the lights to the clock tower. The forest path to the house is west."),
 	};
 	constexpr int32 KeyLine = 1;
 
@@ -165,7 +168,12 @@ void UWaterfrontSubsystem::OnWorldBeginPlay(UWorld& World)
 	FVector Isla = WaterfrontDetail::IslaSpot;
 	Isla.Z = WaterfrontDetail::GroundZ(&World, WaterfrontDetail::IslaSpot, 0.f);
 	const float Facing = (WaterfrontDetail::StartSpot - WaterfrontDetail::IslaSpot).Rotation().Yaw;
-	World.SpawnActor<AWaterfrontIsla>(AWaterfrontIsla::StaticClass(), Isla, FRotator(0.f, Facing, 0.f), Spawn);
+	AWaterfrontIsla* Guest = World.SpawnActor<AWaterfrontIsla>(AWaterfrontIsla::StaticClass(), Isla, FRotator(0.f, Facing, 0.f), Spawn);
+	// First floor of the Exchange, over the two doors at (76,916) in walk.py.
+	if (ALunaCafe* Luna = World.SpawnActor<ALunaCafe>(ALunaCafe::StaticClass(), FVector(76,554,615), FRotator::ZeroRotator, Spawn))
+	{
+		Luna->SetGuest(Guest);
+	}
 
 	FVector Gate = WaterfrontDetail::GateSpot;
 	Gate.Z = WaterfrontDetail::GroundZ(&World, WaterfrontDetail::GateSpot, 0.f);
@@ -219,6 +227,7 @@ void AWaterfrontIsla::BeginPlay()
 	// The sunset is behind Isla. Keep her face and the teal kit readable
 	// from the starting mark, with the light falling off before the decking.
 	USpotLightComponent* Key = NewObject<USpotLightComponent>(this, TEXT("PierPortrait"));
+	Portrait = Key;
 	Key->SetupAttachment(RootComponent);
 	Key->SetMobility(EComponentMobility::Movable);
 	const FVector From(163.f, -82.f, 196.f);
@@ -289,6 +298,7 @@ void AWaterfrontIsla::BeginPlay()
 void AWaterfrontIsla::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (bSpeaking) EndSpeech();
+	if (bAtDinner) EndDinnerSpeech();
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(LineTimer);
 	if (Body) Body->Destroy();
 	Super::EndPlay(Reason);
@@ -358,6 +368,115 @@ void AWaterfrontIsla::GiveKey()
 	{
 		bKeyBannerDue = true;
 		UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla gave the golden key"));
+	}
+}
+
+bool AWaterfrontIsla::TakeSeat(const FTransform& Seat)
+{
+	if (bSpeaking || bAtDinner || !IsValid(BodyMesh) || !IsValid(Body)) return false;
+	auto* Sitting = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Retargeting/Anims/Idle/Luna_Seat.Luna_Seat"));
+	if (!Sitting || !BodyMesh->AnimationData.AnimToPlay) return false;
+	GetWorldTimerManager().ClearTimer(LineTimer);
+	Queue.Reset();
+	bTalking = bKeyBannerDue = false;
+	ASibeliusHUD::Speech(this, FString(), FString(), 0.f);
+	PierTransform = GetActorTransform();
+	bAtDinner = true;
+	Presence->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (Portrait) Portrait->SetVisibility(false);
+	SetActorTransform(Seat, false, nullptr, ETeleportType::TeleportPhysics);
+	// Use the project's single-node player for eye contact and expression curves.
+	BodyMesh->SetAnimInstanceClass(UWrestleAnimInstance::StaticClass());
+	BodyMesh->SetAnimation(Sitting);
+	BodyMesh->Play(true);
+	TArray<UGroomComponent*> Grooms;
+	Body->GetComponents(Grooms);
+	for (auto* Groom : Grooms) Groom->ResetSimulation();
+	return true;
+}
+
+FVector AWaterfrontIsla::DinnerFace() const
+{
+	const FVector Fallback = GetActorLocation() + FVector(0,13,119);
+	const FVector Actual = WaterfrontDetail::FacePoint(Face, Fallback);
+	return FVector::DistSquared(Actual, Fallback) < 400. ? Actual : Fallback;
+}
+
+void AWaterfrontIsla::DinnerLook(const FVector& Eye, float Time, float Mood)
+{
+	auto* Anim = BodyMesh ? Cast<UWrestleAnimInstance>(BodyMesh->GetAnimInstance()) : nullptr;
+	if (!Anim) return;
+	const float Beat = FMath::Fmod(Time, 9.4f);
+	const float Glance = FMath::SmoothStep(4.f, 4.55f, Beat) * (1.f - FMath::SmoothStep(4.9f, 5.6f, Beat));
+	Anim->SetLook(Eye + FVector(-17*Glance, 0, 3-40*Glance), .95f);
+	const float Blink = FMath::Max(0.f, 1.f - FMath::Min(FMath::Abs(Beat-2.15f), FMath::Abs(Beat-6.24f)) * 9.f);
+	const float Smile = Mood + .05f * FMath::Sin(Time*1.86f);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeBlinkL"), Blink);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeBlinkR"), Blink);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthCornerPullL"), Smile);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_mouthCornerPullR"), Smile*.84f);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeCheekRaiseL"), Smile*.58f);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_eyeCheekRaiseR"), Smile*.54f);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_browRaiseOuterL"), Smile*.22f);
+	Anim->SetFaceCurve(TEXT("CTRL_expressions_browRaiseOuterR"), Smile*.18f);
+}
+
+// The table already owns the view and input. Only borrow the face and voice from the pier.
+float AWaterfrontIsla::SpeakAtDinner(const FString& Name)
+{
+	if (!bAtDinner || bSpeaking) return 0.f;
+	auto* Clip = WaterfrontDetail::LoadVoice<USoundBase>(Name);
+	if (!Clip || Clip->GetDuration() <= 0.f || Clip->GetDuration() > 90.f)
+	{
+		UE_LOG(LogWaterfront, Warning, TEXT("Luna: missing %s, using captions"), *Name);
+		return 0.f;
+	}
+	if (IsValid(Face))
+	{
+		if (auto* Performance = WaterfrontDetail::LoadVoice<UAnimSequence>(Name + TEXT("_face")))
+		{
+			FaceModeBefore = static_cast<uint8>(Face->GetAnimationMode());
+			Face->PlayAnimation(Performance, false);
+			bDinnerFacePlaying = true;
+		}
+	}
+	if (FApp::CanEverRenderAudio())
+	{
+		Voice = UGameplayStatics::CreateSound2D(this, Clip);
+		if (Voice) Voice->Play();
+	}
+	UE_LOG(LogWaterfront, Display, TEXT("Luna: %s %.2fs, face=%d audio=%d"),
+		*Name, Clip->GetDuration(), bDinnerFacePlaying, IsValid(Voice) && Voice->IsPlaying());
+	return Clip->GetDuration();
+}
+
+void AWaterfrontIsla::EndDinnerSpeech()
+{
+	if (IsValid(Voice)) Voice->FadeOut(.12f, 0.f);
+	Voice = nullptr;
+	if (bDinnerFacePlaying && IsValid(Face))
+		Face->SetAnimationMode(static_cast<EAnimationMode::Type>(FaceModeBefore));
+	bDinnerFacePlaying = false;
+}
+
+void AWaterfrontIsla::ReturnToPier()
+{
+	if (!bAtDinner) return;
+	EndDinnerSpeech();
+	bAtDinner = false;
+	SetActorTransform(PierTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	Presence->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	if (Portrait) Portrait->SetVisibility(true);
+	if (IsValid(Body))
+	{
+		TArray<UGroomComponent*> Grooms;
+		Body->GetComponents(Grooms);
+		for (auto* Groom : Grooms) Groom->ResetSimulation();
+	}
+	if (IsValid(BodyMesh))
+	{
+		if (auto* Idle = LoadObject<UAnimSequence>(nullptr, WaterfrontDetail::IdleAnim))
+			BodyMesh->PlayAnimation(Idle, true);
 	}
 }
 

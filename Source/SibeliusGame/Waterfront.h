@@ -25,6 +25,7 @@ class UAudioComponent;
 class UBoxComponent;
 class UMaterialInterface;
 class USkeletalMeshComponent;
+class USpotLightComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
@@ -69,6 +70,12 @@ class AWaterfrontIsla : public AActor, public IInteractable
 
 public:
 	AWaterfrontIsla();
+	bool TakeSeat(const FTransform& Seat);
+	void ReturnToPier();
+	float SpeakAtDinner(const FString& Name);
+	void EndDinnerSpeech();
+	FVector DinnerFace() const;
+	void DinnerLook(const FVector& Eye, float Time, float Mood);
 
 	virtual void Interact_Implementation(AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation() const override;
@@ -80,6 +87,10 @@ protected:
 
 private:
 	void SayNext();
+	FTransform PierTransform;
+	UPROPERTY(Transient) TObjectPtr<USpotLightComponent> Portrait;
+	bool bAtDinner = false;
+	bool bDinnerFacePlaying = false;
 	void GiveKey();
 	bool BeginSpeech();   // false when there is no recording on this machine
 	void EndSpeech();

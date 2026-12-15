@@ -246,11 +246,14 @@ is true as written, and the table above is the proof of it.
 ### Second paid window: from 2026-12-15
 
 Starter again from 2026-12-15 (the subscription page read "You're currently on Starter plan",
-renewing 2027-01-15). One recording from it ships:
+renewing 2027-01-15). Recordings from this period follow.
 
 | file | created |
 |---|---|
 | `dancer_pier_isla` | 2026-12-15 08:07 UTC, after the upgrade; take 1, Walt's pick |
+| `dancer_luna_isla` | 2026-12-15 17:47 UTC, Ivanna, Eleven v3, stability 0.5, take 2, local cafe preview |
+| `dancer_luna_isla_menu`, `_chicken`, `_question`, `_tide` | 2026-12-15 17:54 UTC, Ivanna, Eleven v3, stability 0.5, take 1 |
+| `dancer_luna_isla_fish`, `_lamp`, `_toast`, `_coffee_lamp`, `_coffee_tide` | 2026-12-15 17:54 UTC, same request, take 2 |
 
 Two practice takes of the same words were made minutes earlier on the free credits, for listening
 only. They are in the account's History (the older pair) and must never be downloaded for the game.

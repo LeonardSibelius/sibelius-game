@@ -3,6 +3,7 @@
 #include "SibeliusHUD.h"
 #include "CrownArena.h"
 #include "EclipseClub.h"
+#include "LunaCafe.h"
 #include "ForestCinema.h"
 #include "ForestHouseEntrance.h"   // the forest: its goal line, no [O]
 #include "Waterfront.h"            // the opening pier: Isla, the golden key, the way west
@@ -147,6 +148,7 @@ void ASibeliusHUD::ShowBanner(const FString& Text, float Seconds)
 void ASibeliusHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	if (Canvas && ALunaCafe::DrawDinner(this, Canvas->SizeX, Canvas->SizeY)) return;
 	if (Crown::Inside(GetWorld()))
 	{
 		if (auto* Arena = GetWorld()->GetSubsystem<UCrownArenaSubsystem>())
@@ -998,9 +1000,12 @@ FString ASibeliusHUD::ComputeObjective() const
 	// The waterfront (Walt, 2026-12-13: the game begins there): Isla first, then the way west.
 	if (SibeliusWaterfront::IsWaterfront(W))
 	{
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(FCommandLine::Get(), TEXT("LabLuna"))) return TEXT("Luna Cafe by the clock");
+#endif
 		return Progression->HasClaimedGrant(SibeliusWaterfront::GoldenKeyGrant)
-			? TEXT("Go west along the promenade to the forest path.")
-			: TEXT("Isla is waiting for you on the pier. [E] to talk to her.");
+			? TEXT("West to the forest  |  Dinner at Luna by the clock")
+			: TEXT("Meet Isla on the pier.  [E] Talk");
 	}
 
 	// 0) A refuser wave overrides everything — teach the fight under pressure.
@@ -1256,7 +1261,7 @@ void ASibeliusHUD::DrawObjective()
 	float W = 0.0f, H = 0.0f;
 	GetTextSize(Objective, W, H, nullptr, Scale);
 	const float X = (Canvas->ClipX - W) * 0.5f;
-	const float Y = 20.0f;
+	const float Y = SibeliusWaterfront::IsWaterfront(GetWorld()) && Canvas->ClipX < W + 720.f ? 84.f : 20.f;
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f), X - 14.0f, Y - 6.0f, W + 28.0f, H + 12.0f);
 	DrawText(Objective, FLinearColor(1.0f, 0.85f, 0.35f, 1.0f), X, Y, nullptr, Scale);
 }

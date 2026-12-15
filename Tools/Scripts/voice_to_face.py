@@ -90,8 +90,12 @@ try:
     voice = os.environ.get("SIB_VOICE", "")
     if not voice:
         raise RuntimeError("set SIB_VOICE to the recording's name, without .mp3")
-    wave = import_voice(voice)
-    check(bake_face(voice), wave)
+    # A comma-separated list shares one editor launch across a dialogue scene.
+    for name in dict.fromkeys(v.strip() for v in voice.split(",")):
+        if not name or not name.replace("_", "").isalnum():
+            raise ValueError("Expected a recording stem, got %r" % name)
+        wave = import_voice(name)
+        check(bake_face(name), wave)
     unreal.log("%s OK" % TAG)
 except Exception:
     unreal.log_error("%s FAILED\n%s" % (TAG, traceback.format_exc()))
