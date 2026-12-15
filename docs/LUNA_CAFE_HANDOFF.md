@@ -52,3 +52,7 @@ Copy-Item -LiteralPath "$src/luna_import.py" -Destination $audio.FullName
 The local i/Luna/pier profile earned the golden key. Using copies of its save without the shortcut confirmed admission. A fresh profile was directed to meet Isla. The dinnerqa profile runs in real time with the audio mixer enabled and muted. It covers fish with the lamp, chicken with the tide, rapid changes, skipping the reveal, leaving and returning.
 
 The current preview in outputs is Luna-Dinner-Voiced.mp4. It shows the chicken and harbor branch. Benchmark capture disables game audio. The preview mixes in the seven matching voice files at their logged frames over Last Table. Luna-Cafe.mp4 and Isla-Luna-Cafe.mp4 are earlier studies. Check levels in the packaged game before release.
+
+## Packaged build, 15 December 2026
+
+2.17.0 was packaged chat off with 43 new checks for the cafe (package_v210.ps1). The Shipping game was played off-screen with throwaway saves: the locked door without the key, fish with the lamp to the end, chicken with the tide, the wide view, skipping the reveal, Backspace, dining twice, and walking away afterwards. All worked. By measurement the voice lines sit between -18 and -20 LUFS and Last Table at -17.7 LUFS before its 0.12 duck, about 18 dB under her. The mix has not been heard in the packaged game.
