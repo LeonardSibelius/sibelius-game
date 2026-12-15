@@ -243,9 +243,22 @@ This is what `docs/STEAM_PLAN.md`'s Pre-Generated disclosure means when it tells
 Valve the audio was generated *"under a paid commercial licence"*. That sentence
 is true as written, and the table above is the proof of it.
 
+### Second paid window: from 2026-12-15
+
+Starter again from 2026-12-15 (the subscription page read "You're currently on Starter plan",
+renewing 2027-01-15). One recording from it ships:
+
+| file | created |
+|---|---|
+| `dancer_pier_isla` | 2026-12-15 08:07 UTC, after the upgrade; take 1, Walt's pick |
+
+Two practice takes of the same words were made minutes earlier on the free credits, for listening
+only. They are in the account's History (the older pair) and must never be downloaded for the game.
+"Pay As You Go" in the account menu is only a label: the tier under it was still Free.
+
 ### The rule from here
 
-**The account has been on Free since 2026-09-09. Do not generate on it.** Anything
+**The account was on Free from 2026-09-09 to 2026-12-15, and will be again when Starter lapses. Do not generate on Free.** Anything
 made now is non-commercial, requires attribution, and would land in `Tools/Audio`
 looking identical to the licensed files with nothing to tell them apart. If you
 record again — the unwritten Mrs. Hall story lines, or anything for a 2.0 —
@@ -331,6 +344,13 @@ Control Rig and Flite TTS wrecked the portrait"*).
 | `SetMorphTarget` on lip shapes | Overwritten by RigLogic in `PostAnimEvaluation`. Verified in game. |
 | `UAnimInstance::OverrideCurveValue` | Writes the post-evaluation map; discarded next evaluation. |
 | Jaw control curve from C++ | The jaw is a joint driven by a RigLogic control curve. Unreachable at runtime; 858 morphs on the face mesh and not one named for the jaw. |
+
+### The quick way, since 2026-12-15: one script
+
+`Tools/Scripts/voice_to_face.py` takes `Tools/Audio/<name>.mp3` and makes both the voice and the
+`_face` in `/Game/Audio/Dancers`, editor closed, no clicking. UE 5.7 ships the process step as
+Python, so the note below that it is not exposed is out of date. It reproduced Isla's hand-made
+office face exactly. The command is at the top of the script. The manual recipe below still works.
 
 ### The route that worked — BUILT 2026-09-01
 

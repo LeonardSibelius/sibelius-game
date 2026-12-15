@@ -44,3 +44,15 @@ Walt: "the forest has a long path to the house after the game begins at the wate
 - Objective lines: "Isla is waiting for you on the pier. [E] to talk to her." / "Go west along the promenade to the forest path." / in the forest "Follow the path to the house. [E] at its door goes inside."
 
 Still to do: the hotel door on Grok that takes the key, and the reward. Not yet in a packaged build.
+
+## Isla speaks (15 December 2026)
+
+Walt: "I would like to have Isla give a little speech at the waterfront, just a greeting and offering a key for Sibelius hotel room." And on the first line: "There you are Walt. sorry, this is my memoir after all."
+
+> There you are, Walt. I'm Isla. I've been waiting for you. This golden key is yours... it opens a room at the Sibelius Hotel, far from here, on a planet called Grok. Keep it with you, the whole way. And when you finally open that door... I'll be there.
+
+- ElevenLabs, voice "Ivanna - Expressive, Articulate and Bold" (her office voice), Eleven v3, Natural: `[warm] [soft] ... [pause] ... [pause] [intimate] ...`. Source Tools/Audio/dancer_pier_isla.mp3, 21.0 s. Licence: docs/DANCER_VOICE.md.
+- The assets dancer_pier_isla and dancer_pier_isla_face live in Content/Audio/Dancers (gitignored, always cooked). Remake both with Tools/Scripts/voice_to_face.py.
+- [E] starts it: the camera comes in to head and shoulders, the HUD goes dark except for the captions, she turns until her face is on the camera, the key is granted as she says "This golden key is yours", and [E] again skips to the end (the key is still given). It plays once per visit to the pier; then the written directions and the gold banner follow. Without the recording the same words run as captions only.
+- The caption times (Cues in Waterfront.cpp) were measured on this take. A new take needs new times.
+- To try another clip in the shot in a non-Shipping build: -LabPierVoice=<asset name>.

@@ -3,6 +3,10 @@
 #include "Waterfront.h"
 
 #include "Animation/AnimSequence.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -12,6 +16,13 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "ForestHouseEntrance.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Sound/SoundBase.h"
 #include "DancerAgentComponent.h"
 #include "ForestSignpost.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -45,15 +56,62 @@ namespace WaterfrontDetail   // named, not anonymous: the unity-build rule (Pinb
 	const TCHAR* const IslaClass = TEXT("/Game/MetaHumans/MHC_IslaRowan/BP_MHC_IslaRowan.BP_MHC_IslaRowan_C");
 	const TCHAR* const IdleAnim = TEXT("/Game/Characters/Retargeting/Anims/Idle/MM_Idle_MH.MM_Idle_MH");   // retarget_idle_mh.py
 
-	// What she says. 0-3 are the first meeting; 4 is what she says once the key is his.
+	// What she says. 0-2 are the first meeting, the words of the recording (Walt, 2026-12-15: "There
+	// you are Walt ... this is my memoir after all"); 3 is the way to go, always written; 4 is what
+	// she says once the key is his.
 	const TCHAR* const Lines[] = {
-		TEXT("There you are. I'm Isla. I've been waiting for you on this pier."),
-		TEXT("This is a golden key. It opens the Sibelius Hotel, on the planet Grok."),
-		TEXT("Keep it with you, all the way to Grok. Open the hotel with it, and I'll be waiting for you there."),
+		TEXT("There you are, Walt. I'm Isla. I've been waiting for you."),
+		TEXT("This golden key is yours. It opens a room at the Sibelius Hotel, far from here, on a planet called Grok."),
+		TEXT("Keep it with you, the whole way. And when you finally open that door, I'll be there."),
 		TEXT("Head west to the forest path. Eclipse is on your left, just past the first bend. Keep following the road for the Sibelius house and Grok."),
 		TEXT("You have the key. Go west to the forest path. Eclipse is on the left. The road continues to the Sibelius house."),
 	};
 	constexpr int32 KeyLine = 1;
+
+	// The recording, and the same words cut where she breathes: {second she starts it, words}. A new
+	// take of another length stretches these to fit; retime them when the take changes.
+	const TCHAR* const VoiceName = TEXT("dancer_pier_isla");
+	struct FCue { float At; const TCHAR* Words; };
+	const FCue Cues[] = {
+		{ 0.0f,  TEXT("There you are, Walt. I'm Isla. I've been waiting for you.") },
+		{ 5.4f,  TEXT("This golden key is yours...") },
+		{ 7.7f,  TEXT("it opens a room at the Sibelius Hotel,") },
+		{ 9.95f, TEXT("far from here, on a planet called Grok.") },
+		{ 13.4f, TEXT("Keep it with you, the whole way.") },
+		{ 16.4f, TEXT("And when you finally open that door...") },
+		{ 20.2f, TEXT("I'll be there.") },
+	};
+	constexpr float CuesWrittenFor = 21.f;   // the take they were measured on (ffmpeg silencedetect, 2026-12-15)
+	constexpr int32 KeyCue = 1;
+	constexpr float Tail = 1.5f;             // hold her face a beat after the last word
+
+	// Head and shoulders, her face above the captions. The office portrait is 48 cm at this lens;
+	// that fills the screen with her and leaves the words nowhere to go but over her mouth.
+	constexpr float CameraBack = 114.f;
+	constexpr float CameraFOV = 38.f;
+	constexpr float FaceLift = 2.5f;         // aim this far under her face, so it sits high in the frame
+	constexpr float BlendIn = 0.7f, BlendOut = 0.6f;
+
+	FString VoiceAsset()
+	{
+		FString Name = VoiceName;
+#if !UE_BUILD_SHIPPING
+		FParse::Value(FCommandLine::Get(), TEXT("LabPierVoice="), Name);   // another clip, to test the shot
+#endif
+		return Name;
+	}
+
+	template <typename T> T* LoadVoice(const FString& Name)
+	{
+		return LoadObject<T>(nullptr, *FString::Printf(TEXT("/Game/Audio/Dancers/%s.%s"), *Name, *Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	FVector FacePoint(const USkeletalMeshComponent* Face, const FVector& Fallback)
+	{
+		if (!Face || Face->GetBoneIndex(TEXT("FACIAL_L_Eye")) == INDEX_NONE || Face->GetBoneIndex(TEXT("FACIAL_R_Eye")) == INDEX_NONE) return Fallback;
+		const FVector Eyes = (Face->GetBoneLocation(TEXT("FACIAL_L_Eye")) + Face->GetBoneLocation(TEXT("FACIAL_R_Eye"))) * 0.5;
+		return Eyes - FVector(0.0, 0.0, 3.0);   // between her eyes and her mouth
+	}
 
 	float SecondsFor(const TCHAR* Line)
 	{
@@ -128,7 +186,8 @@ void UWaterfrontSubsystem::OnWorldBeginPlay(UWorld& World)
 
 AWaterfrontIsla::AWaterfrontIsla()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;   // BeginSpeech turns it on, EndSpeech off
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Feet"));
 	Presence = CreateDefaultSubobject<UBoxComponent>(TEXT("Presence"));
 	Presence->SetupAttachment(RootComponent);
@@ -176,10 +235,12 @@ void AWaterfrontIsla::BeginPlay()
 
 	TArray<USkeletalMeshComponent*> Meshes;
 	Body->GetComponents<USkeletalMeshComponent>(Meshes);
-	USkeletalMeshComponent* BodyMesh = nullptr;
 	for (USkeletalMeshComponent* Mesh : Meshes)
 	{
-		if (Mesh && Mesh->GetName().Contains(TEXT("Body"))) { BodyMesh = Mesh; break; }
+		if (!Mesh) continue;
+		const FString Name = Mesh->GetName();
+		if (!BodyMesh && Name.Contains(TEXT("Body"))) BodyMesh = Mesh;
+		if (!Face && Name.Contains(TEXT("Face")) && !Name.Contains(TEXT("PostProcess"))) Face = Mesh;
 	}
 	if (!BodyMesh && Meshes.Num() > 0) BodyMesh = Meshes[0];
 
@@ -227,6 +288,7 @@ void AWaterfrontIsla::BeginPlay()
 
 void AWaterfrontIsla::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (bSpeaking) EndSpeech();
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(LineTimer);
 	if (Body) Body->Destroy();
 	Super::EndPlay(Reason);
@@ -234,15 +296,28 @@ void AWaterfrontIsla::EndPlay(const EEndPlayReason::Type Reason)
 
 FText AWaterfrontIsla::GetInteractionPrompt_Implementation() const
 {
-	return bTalking ? NSLOCTEXT("Waterfront", "IslaNext", "[E] Next")
+	return bSpeaking ? FText::GetEmpty()
+	     : bTalking ? NSLOCTEXT("Waterfront", "IslaNext", "[E] Next")
 	                : NSLOCTEXT("Waterfront", "IslaTalk", "[E] Talk to Isla");
 }
 
 void AWaterfrontIsla::Interact_Implementation(AActor* Interactor)
 {
+	if (bSpeaking)
+	{
+		EndSpeech();   // [E] skips to the end of the recording; the key is still his
+		SayNext();
+		return;
+	}
 	if (!bTalking)
 	{
 		Queue.Reset();
+		if (!bSpoken && BeginSpeech())
+		{
+			bTalking = true;
+			Queue.Add(3);   // and then the way to go, written
+			return;
+		}
 		if (WaterfrontDetail::HasKey(this)) Queue.Add(4);
 		else Queue.Append({ 0, 1, 2, 3 });
 		bTalking = true;
@@ -272,16 +347,175 @@ void AWaterfrontIsla::SayNext()
 	const float Seconds = WaterfrontDetail::SecondsFor(WaterfrontDetail::Lines[Line]);
 	ASibeliusHUD::Speech(this, TEXT("ISLA"), WaterfrontDetail::Lines[Line], Seconds + 0.4f);
 
-	if (Line == WaterfrontDetail::KeyLine)
+	if (Line == WaterfrontDetail::KeyLine) GiveKey();
+	World->GetTimerManager().SetTimer(LineTimer, FTimerDelegate::CreateUObject(this, &AWaterfrontIsla::SayNext), Seconds, false);
+}
+
+void AWaterfrontIsla::GiveKey()
+{
+	UProgressionSubsystem* Progression = UProgressionSubsystem::Get(this);
+	if (Progression && Progression->ClaimOneTimeGrant(SibeliusWaterfront::GoldenKeyGrant))
 	{
-		UProgressionSubsystem* Progression = UProgressionSubsystem::Get(this);
-		if (Progression && Progression->ClaimOneTimeGrant(SibeliusWaterfront::GoldenKeyGrant))
+		bKeyBannerDue = true;
+		UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla gave the golden key"));
+	}
+}
+
+// --- Isla speaks ------------------------------------------------------------------------------
+
+bool AWaterfrontIsla::BeginSpeech()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	const FString Name = WaterfrontDetail::VoiceAsset();
+	USoundBase* Clip = WaterfrontDetail::LoadVoice<USoundBase>(Name);
+	if (!PC || !Clip || !Body)
+	{
+		UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: Isla has no recording (%s) - captions only"), *Name);
+		return false;
+	}
+	SpeechSeconds = Clip->GetDuration();
+	if (SpeechSeconds <= 0.f || SpeechSeconds > 90.f) return false;   // a looping wave reports an absurd length
+
+	bSpeaking = bSpoken = true;
+	SpeechStart = World->GetTimeSeconds();
+	NextCue = 0;
+
+	// She turns to whoever is talking to her; the portrait light is hers and turns with her.
+	ListenerEye = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraLocation() : GetActorLocation() + GetActorForwardVector() * 200.0;
+	const FVector To = (ListenerEye - GetActorLocation()).GetSafeNormal2D();
+	if (!To.IsNearlyZero()) SetActorRotation(FRotator(0.0, To.Rotation().Yaw, 0.0), ETeleportType::TeleportPhysics);
+
+	if (Face)
+	{
+		Face->SetForcedLOD(1);   // LOD0: her face fills the screen
+		FaceModeBefore = static_cast<uint8>(Face->GetAnimationMode());
+		if (UAnimSequence* Performance = WaterfrontDetail::LoadVoice<UAnimSequence>(Name + TEXT("_face")))
 		{
-			bKeyBannerDue = true;
-			UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla gave the golden key"));
+			Face->PlayAnimation(Performance, /*bLooping=*/false);
+		}
+		else
+		{
+			UE_LOG(LogWaterfront, Warning, TEXT("Waterfront: no face for %s - her mouth stays still"), *Name);
 		}
 	}
-	World->GetTimerManager().SetTimer(LineTimer, FTimerDelegate::CreateUObject(this, &AWaterfrontIsla::SayNext), Seconds, false);
+
+	FActorSpawnParameters Spawn;
+	Spawn.Owner = this;
+	Spawn.ObjectFlags |= RF_Transient;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpeechCamera = World->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), ListenerEye, To.Rotation(), Spawn);
+	if (SpeechCamera)
+	{
+		SpeechCamera->GetCameraComponent()->bConstrainAspectRatio = false;
+		SpeechCamera->GetCameraComponent()->SetFieldOfView(WaterfrontDetail::CameraFOV);
+		FrameAt = FVector::ZeroVector;
+		FrameHer(0.f);
+		ViewBefore = PC->GetViewTarget();
+		PC->SetViewTargetWithBlend(SpeechCamera, WaterfrontDetail::BlendIn, VTBlend_Cubic);
+	}
+	PC->SetIgnoreMoveInput(true);
+	PC->SetIgnoreLookInput(true);
+	if (APawn* Pawn = PC->GetPawn(); Pawn && !Pawn->IsHidden())
+	{
+		Pawn->SetActorHiddenInGame(true);   // the camera stands about where he does
+		HiddenPlayer = Pawn;
+	}
+	if (ASibeliusHUD* Hud = Cast<ASibeliusHUD>(PC->GetHUD()))
+	{
+		Hud->HoldCinematic(SpeechSeconds + WaterfrontDetail::Tail + WaterfrontDetail::BlendOut);
+	}
+	if (!IsRunningCommandlet() && FApp::CanEverRenderAudio())
+	{
+		Voice = UGameplayStatics::CreateSound2D(World, Clip);   // 2D: the voice IS the scene
+		if (Voice) Voice->Play();
+	}
+	SetActorTickEnabled(true);
+	UE_LOG(LogWaterfront, Display, TEXT("Waterfront: Isla speaks (%s, %.2f s)"), *Name, SpeechSeconds);
+	return true;
+}
+
+void AWaterfrontIsla::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bSpeaking) return;
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds() - SpeechStart);
+	const float Stretch = SpeechSeconds / WaterfrontDetail::CuesWrittenFor;
+	if (NextCue < UE_ARRAY_COUNT(WaterfrontDetail::Cues) && Now >= WaterfrontDetail::Cues[NextCue].At * Stretch)
+	{
+		const float Until = NextCue + 1 < UE_ARRAY_COUNT(WaterfrontDetail::Cues)
+			? WaterfrontDetail::Cues[NextCue + 1].At * Stretch : SpeechSeconds + WaterfrontDetail::Tail;
+		// Past the next cue by a little: a caption fades in its last half second, and they should not
+		// dim between every two.
+		ASibeliusHUD::Speech(this, TEXT("ISLA"), WaterfrontDetail::Cues[NextCue].Words, Until - Now + 0.5f, /*bOverCinematic=*/true);
+		if (NextCue == WaterfrontDetail::KeyCue) GiveKey();
+		++NextCue;
+	}
+	FrameHer(DeltaSeconds);
+	if (Now >= SpeechSeconds + WaterfrontDetail::Tail)
+	{
+		EndSpeech();
+		SayNext();
+	}
+}
+
+void AWaterfrontIsla::FrameHer(float DeltaSeconds)
+{
+	if (!SpeechCamera) return;
+	const FVector At = WaterfrontDetail::FacePoint(Face, GetActorLocation() + FVector(0.0, 0.0, 158.0));
+	FrameAt = FrameAt.IsZero() ? At : FMath::VInterpTo(FrameAt, At, DeltaSeconds, 2.5f);   // she sways; the camera barely does
+	FVector Out = (ListenerEye - FrameAt).GetSafeNormal2D();
+	if (Out.IsNearlyZero()) Out = GetActorForwardVector();
+
+	// Her idle turns her head a little, and the solved eyes look straight out of it, so she talked
+	// past him. She comes round, slowly, until her face is on the camera (her feet are out of frame).
+	if (Face && DeltaSeconds > 0.f && Face->GetBoneIndex(TEXT("FACIAL_C_NoseTip")) != INDEX_NONE)
+	{
+		const FVector Nose = (Face->GetBoneLocation(TEXT("FACIAL_C_NoseTip")) - At).GetSafeNormal2D();
+		if (!Nose.IsNearlyZero())
+		{
+			const double Off = FMath::FindDeltaAngleDegrees(Nose.Rotation().Yaw, Out.Rotation().Yaw);
+			if (FMath::Abs(Off) < 60.0)
+			{
+				AddActorWorldRotation(FRotator(0.0, Off * (1.0 - FMath::Exp(-2.0 * DeltaSeconds)), 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+		}
+	}
+
+	const FVector Aim = FrameAt - FVector(0.0, 0.0, WaterfrontDetail::FaceLift);
+	const FVector From = Aim + Out * WaterfrontDetail::CameraBack + FVector(0.0, 0.0, 3.0);
+	SpeechCamera->SetActorLocationAndRotation(From, (Aim - From).Rotation());
+}
+
+void AWaterfrontIsla::EndSpeech()
+{
+	if (!bSpeaking) return;
+	bSpeaking = false;
+	SetActorTickEnabled(false);
+	GiveKey();   // skipped before she said it, the key is still his
+	if (IsValid(Voice)) Voice->FadeOut(0.15f, 0.f);
+	Voice = nullptr;
+	if (Face)
+	{
+		Face->SetAnimationMode(static_cast<EAnimationMode::Type>(FaceModeBefore));   // her own face back
+		Face->SetForcedLOD(0);
+	}
+	if (AActor* Player = HiddenPlayer.Get()) Player->SetActorHiddenInGame(false);
+	HiddenPlayer = nullptr;
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		PC->SetIgnoreMoveInput(false);
+		PC->SetIgnoreLookInput(false);
+		AActor* Back = ViewBefore.IsValid() ? ViewBefore.Get() : PC->GetPawn();
+		if (Back) PC->SetViewTargetWithBlend(Back, WaterfrontDetail::BlendOut, VTBlend_Cubic);
+		if (ASibeliusHUD* Hud = Cast<ASibeliusHUD>(PC->GetHUD()))
+		{
+			Hud->ReleaseCinematic();
+			Hud->HoldCinematic(WaterfrontDetail::BlendOut);   // nothing pops back over her face
+		}
+	}
+	if (SpeechCamera) SpeechCamera->SetLifeSpan(WaterfrontDetail::BlendOut + 0.5f);
+	SpeechCamera = nullptr;
 }
 
 // --- the forest gate --------------------------------------------------------------------------

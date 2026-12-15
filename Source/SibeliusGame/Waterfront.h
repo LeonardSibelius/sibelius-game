@@ -20,8 +20,11 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Waterfront.generated.h"
 
+class ACameraActor;
+class UAudioComponent;
 class UBoxComponent;
 class UMaterialInterface;
+class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTextRenderComponent;
@@ -51,7 +54,14 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& World) override;
 };
 
-/** Isla on the pier: [E] to talk. She gives the golden key, then the way to the house. */
+/**
+ * Isla on the pier: [E] to talk. She gives the golden key, then the way to the house.
+ *
+ * She SPEAKS the first meeting (Walt, 2026-12-15): /Game/Audio/Dancers/dancer_pier_isla, with the
+ * face solved from it, dancer_pier_isla_face (docs/DANCER_VOICE.md). The camera goes in on her, the
+ * HUD goes dark but for the words under her chin, and [E] skips to the end. A machine without the
+ * recording gets the same words as captions, as before.
+ */
 UCLASS(NotPlaceable, Transient)
 class AWaterfrontIsla : public AActor, public IInteractable
 {
@@ -62,6 +72,7 @@ public:
 
 	virtual void Interact_Implementation(AActor* Interactor) override;
 	virtual FText GetInteractionPrompt_Implementation() const override;
+	virtual void Tick(float DeltaSeconds) override;   // only while she speaks
 
 protected:
 	virtual void BeginPlay() override;
@@ -69,6 +80,10 @@ protected:
 
 private:
 	void SayNext();
+	void GiveKey();
+	bool BeginSpeech();   // false when there is no recording on this machine
+	void EndSpeech();
+	void FrameHer(float DeltaSeconds);
 
 	/** The [E] target, and what the player bumps into instead of walking through her. */
 	UPROPERTY(VisibleAnywhere, Category = "Waterfront")
@@ -82,6 +97,21 @@ private:
 	bool bTalking = false;
 	bool bKeyBannerDue = false;   // the gold banner waits until she stops talking
 	FTimerHandle LineTimer;
+
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Face;
+	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> BodyMesh;
+	UPROPERTY(Transient) TObjectPtr<ACameraActor> SpeechCamera;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
+	TWeakObjectPtr<AActor> ViewBefore;
+	TWeakObjectPtr<AActor> HiddenPlayer;
+	FVector ListenerEye = FVector::ZeroVector;
+	FVector FrameAt = FVector::ZeroVector;   // the smoothed point the camera looks at
+	double SpeechStart = 0.0;
+	float SpeechSeconds = 0.f;
+	int32 NextCue = 0;
+	uint8 FaceModeBefore = 0;
+	bool bSpeaking = false;
+	bool bSpoken = false;         // once per visit; after that she gives directions
 };
 
 /** The way off the waterfront: [E] takes the forest path to the far end of the road to the house. */

@@ -162,6 +162,7 @@ void ASibeliusHUD::DrawHUD()
 		// A cutscene still gets drawn - it IS the screen. Everything else stays off.
 		DrawCinematicVideo();
 		DrawTablePanel();
+		if (bSpeechOverCinematic) { DrawSpeech(); }   // Isla's close-up on the pier keeps its captions
 		return;
 	}
 
@@ -389,20 +390,21 @@ void ASibeliusHUD::ShowPresenceLine(const FString& Text, float Seconds)
 	PresenceUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0;
 }
 
-void ASibeliusHUD::ShowSpeech(const FString& Speaker, const FString& Text, float Seconds)
+void ASibeliusHUD::ShowSpeech(const FString& Speaker, const FString& Text, float Seconds, bool bOverCinematic)
 {
+	bSpeechOverCinematic = bOverCinematic;
 	SpeechWho = Speaker;
 	SpeechText = Text;
 	SpeechUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0;
 }
 
-void ASibeliusHUD::Speech(const UObject* WorldContext, const FString& Speaker, const FString& Text, float Seconds)
+void ASibeliusHUD::Speech(const UObject* WorldContext, const FString& Speaker, const FString& Text, float Seconds, bool bOverCinematic)
 {
 	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	if (ASibeliusHUD* Hud = PC ? Cast<ASibeliusHUD>(PC->GetHUD()) : nullptr)
 	{
-		Hud->ShowSpeech(Speaker, Text, Seconds);
+		Hud->ShowSpeech(Speaker, Text, Seconds, bOverCinematic);
 	}
 }
 
