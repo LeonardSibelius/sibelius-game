@@ -1,4 +1,9 @@
 #include "EclipseClub.h"
+#include "EclipseMix.h"
+#include "Engine/GameInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "Misc/FileHelper.h"
 #include "ForestEvening.h"
 #include "DancerAgentComponent.h"
 #include "ForestHouseEntrance.h"
@@ -19,6 +24,13 @@
 
 namespace Eclipse
 {
+    static constexpr const TCHAR* Files[] = {
+        TEXT("low-tide-lantern"), TEXT("cobalt-hallway"), TEXT("ember-lounge"),
+        TEXT("slow-burn-signal"), TEXT("driftwood-telegraph"), TEXT("FirstLight")};
+    static constexpr const TCHAR* Tracks[] = {
+        TEXT("Low Tide Lantern"), TEXT("Cobalt Hallway"), TEXT("Ember Lounge"),
+        TEXT("Slow Burn Signal"), TEXT("Driftwood Telegraph"), TEXT("First Light")};
+    static_assert(UE_ARRAY_COUNT(Files)==FEclipseMix::Count && UE_ARRAY_COUNT(Tracks)==FEclipseMix::Count);
     const FName ReturnTag(TEXT("FromEclipse"));
     const FName Club(TEXT("L_Eclipse"));
     const FTransform Site(FRotator(0,-123.43,0),FVector(5049,29549,-1250));
@@ -55,11 +67,21 @@ AEclipseDoor::AEclipseDoor()
 }
 FText AEclipseDoor::GetInteractionPrompt_Implementation() const
 {
+    if(bBooth)
+    {
+        auto* Club=GetWorld()->GetSubsystem<UEclipseClubSubsystem>();
+        return Club && Club->BoothOpen()? FText::GetEmpty(): NSLOCTEXT("Eclipse","Deck","[E] DJ booth");
+    }
     return Eclipse::InClub(GetWorld()) ? NSLOCTEXT("Eclipse","Exit","[E] Return to the forest path")
                                         : NSLOCTEXT("Eclipse","Enter","[E] Enter Eclipse");
 }
 void AEclipseDoor::Interact_Implementation(AActor* Interactor)
 {
+    if(bBooth)
+    {
+        if(auto* Club=GetWorld()->GetSubsystem<UEclipseClubSubsystem>()) Club->ToggleBooth();
+        return;
+    }
     UE_LOG(LogTemp,Display,TEXT("CLUB: door used on %s"),*GetWorld()->GetMapName());
     if(Eclipse::InClub(GetWorld())) UTravelTransitionSubsystem::Travel(this,AForestHouseEntrance::ForestLevel,Eclipse::ReturnTag);
     else UTravelTransitionSubsystem::Travel(this,Eclipse::Club);
@@ -76,6 +98,10 @@ void UEclipseClubSubsystem::OnWorldBeginPlay(UWorld& World)
     if(!World.IsGameWorld()) return;
     bInside=Eclipse::InClub(&World);
     bOutside=AForestHouseEntrance::IsForest(&World);
+    if(!World.GetGameInstance()) return;
+    Radio=World.GetGameInstance()->GetSubsystem<UEclipseRadio>();
+    if(!Radio) { bInside=bOutside=false; return; }
+    if(!bInside && !bOutside) Radio->Stop();
     if(bInside) Stage(World);
     if(bOutside)
     {
@@ -92,6 +118,7 @@ void UEclipseClubSubsystem::Grove(UWorld& World)
     if(!bOK || !Stream)
     {
         UE_LOG(LogTemp,Error,TEXT("CLUB: forest pavilion missing"));
+        Radio->Stop();
         bOutside=false;
         return;
     }
@@ -135,6 +162,8 @@ void UEclipseClubSubsystem::Stage(UWorld& World)
 {
     const auto P=Eclipse::Transient();
     World.SpawnActor<AEclipseDoor>(AEclipseDoor::StaticClass(),FVector(-1453,0,142),FRotator::ZeroRotator,P);
+    if(auto* Console=World.SpawnActor<AEclipseDoor>(AEclipseDoor::StaticClass(),FVector(944,0,200),FRotator::ZeroRotator,P))
+        Console->bBooth=true;
     struct FRole {const TCHAR* Path; FVector At; double Facing;};
     const FRole Roles[] = {
         {TEXT("/Game/MetaHumans/MHC_IslaRowan/BP_MHC_IslaRowan.BP_MHC_IslaRowan_C"),FVector(40,0,6),180},
@@ -155,14 +184,40 @@ void UEclipseClubSubsystem::Stage(UWorld& World)
         Player->SetActorRotation(FRotator(0,Role.Facing-90-Body->GetRelativeRotation().Yaw,0));
         CastMeshes.Add(Body);
     }
+    // One instance per effect, shared across all its mesh sections.
+    TMap<FString,UMaterialInstanceDynamic*> Effects;
     for(TActorIterator<AActor> It(&World);It;++It)
     {
+        TInlineComponentArray<UStaticMeshComponent*> Parts(*It);
+        for(auto* Part:Parts)
+        {
+            for(int32 Slot=0;Slot<Part->GetNumMaterials();++Slot)
+            {
+                auto* Base=Part->GetMaterial(Slot);
+                if(!Base || !Base->GetPathName().StartsWith(TEXT("/Game/Maps/Eclipse/M_"))) continue;
+                const FString Name=Base->GetName();
+                if(Name!=TEXT("M_Video") && Name!=TEXT("M_Floor") && Name!=TEXT("M_Pulse")
+                    && Name!=TEXT("M_Beam") && Name!=TEXT("M_PinkBeam")) continue;
+                auto*& FX=Effects.FindOrAdd(Name);
+                if(!FX)
+                {
+                    const FString Path=FString::Printf(TEXT("/Game/Maps/Eclipse/Deck/%s.%s"),*Name,*Name);
+                    if(auto* Parent=LoadObject<UMaterialInterface>(nullptr,*Path))
+                    {
+                        FX=UMaterialInstanceDynamic::Create(Parent,this);
+                        Lights.Add(FX);
+                    }
+                }
+                if(FX) Part->SetMaterial(Slot,FX);
+            }
+        }
         if(!It->ActorHasTag(TEXT("ClubBeam"))) continue;
         Beams.Add(*It);
         FVector Head=It->GetActorLocation();
         Head.Z=808;
         Heads.Add(Head);
     }
+    UE_LOG(LogTemp,Display,TEXT("DJ: %d clock materials"),Lights.Num());
     SetDance(31); // House opens the show.
     UE_LOG(LogTemp,Display,TEXT("CLUB: %d performers %d beams %d dances"),CastMeshes.Num(),Beams.Num(),Dances);
 }
@@ -188,48 +243,181 @@ void UEclipseClubSubsystem::SetDance(int32 Desired)
             M->SetPlayRate(FMath::Clamp(Duration/FMath::Max(.5f,FMath::RoundToFloat(Duration*2.f)*.5f),.91f,1.09f));
         }
     }
+    SyncDancers(true);
     UE_LOG(LogTemp,Display,TEXT("CLUB: dance %d %s"),CurrentDance+1,*Title);
+}
+
+void UEclipseRadio::Stop()
+{
+    if(IsValid(Player)) Player->Stop();
+    Player=nullptr;
+    Mix.Reset();
+}
+
+void UEclipseRadio::Deinitialize()
+{
+    Stop();
+    Super::Deinitialize();
+}
+
+static bool LoadEclipseMusic(FEclipseMix& State)
+{
+    TArray<uint8> Bytes;
+    for(int32 I=0; I<FEclipseMix::Count; ++I)
+    {
+        const FString Path=FPaths::ProjectContentDir()/TEXT("Data/EclipseDJ")/(FString(Eclipse::Files[I])+TEXT(".wav"));
+        // Exactly the canonical stereo PCM header produced by mix.py (48 kHz / 16 bit).
+        if(!FFileHelper::LoadFileToArray(Bytes,*Path) || Bytes.Num()!=44+4*FEclipseMix::Loop ||
+            FMemory::Memcmp(Bytes.GetData(),"RIFF",4) ||
+            FMemory::Memcmp(Bytes.GetData()+8,"WAVEfmt \x10\0\0\0\1\0\2\0\x80\xbb\0\0\0\xee\2\0\4\0\x10\0data",32))
+        {
+            UE_LOG(LogTemp,Warning,TEXT("DJ: missing or invalid %s, using original score"),*Path);
+            return false;
+        }
+        State.Masters[I].resize(2*FEclipseMix::Loop);
+        FMemory::Memcpy(State.Masters[I].data(),Bytes.GetData()+44,Bytes.Num()-44);
+    }
+    return true;
 }
 
 void UEclipseClubSubsystem::Music(float Volume)
 {
     bStarted=true;
-    if(USoundWave* Track=LoadObject<USoundWave>(nullptr,TEXT("/Game/Maps/Eclipse/FirstLight.FirstLight")))
+    if(!Radio->Mix && !IsValid(Radio->Player))
     {
-        Audio=UGameplayStatics::SpawnSound2D(this,Track,Volume);
-        if(bOutside && Audio.IsValid())
+        auto State=MakeShared<FEclipseMix,ESPMode::ThreadSafe>();
+        if(LoadEclipseMusic(*State))
         {
-            Audio->SetLowPassFilterEnabled(true);
-            Audio->SetLowPassFilterFrequency(610);
+            Radio->Mix=State;
+            auto* Wave=NewObject<USoundWaveProcedural>(Radio);
+            Wave->SetSampleRate(FEclipseMix::Rate);
+            Wave->NumChannels=2;
+            Wave->Duration=INDEFINITELY_LOOPING_DURATION;
+            Wave->SoundGroup=SOUNDGROUP_Music;
+            Wave->bLooping=false;
+            Wave->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
+            Wave->OnSoundWaveProceduralUnderflow.BindLambda([State](USoundWaveProcedural* W,int32 Samples)
+            {
+                TArray<int16,TInlineAllocator<4096>> Block;
+                const int32 Frames=(Samples+1)/2;
+                Block.SetNumUninitialized(2*Frames);
+                State->Render(Block.GetData(),Frames);
+                W->QueueAudio(reinterpret_cast<const uint8*>(Block.GetData()),Block.Num()*sizeof(int16));
+            });
+            Radio->Player=UGameplayStatics::SpawnSound2D(this,Wave,Volume,1,0,nullptr,true,true);
         }
-        UE_LOG(LogTemp,Display,TEXT("CLUB: track %.1f seconds loop %d audio %d"),Track->Duration,int32(Track->bLooping),int32(Audio.IsValid()));
+        else if(auto* Score=LoadObject<USoundWave>(nullptr,TEXT("/Game/Maps/Eclipse/FirstLight.FirstLight")))
+            Radio->Player=UGameplayStatics::SpawnSound2D(this,Score,Volume,1,0,nullptr,true,true);
+    }
+    if(IsValid(Radio->Player))
+    {
+        Radio->Player->SetLowPassFilterEnabled(bOutside);
+        Radio->Player->SetVolumeMultiplier(Volume);
+    }
+    UE_LOG(LogTemp,Display,TEXT("DJ: %s audio %d at %.3fs"),bInside?TEXT("club"):TEXT("grove"),
+        int32(IsValid(Radio->Player)),Radio->Mix?double(Radio->Mix->Frames.load())/FEclipseMix::Rate:0.);
+}
+
+void UEclipseClubSubsystem::SyncDancers(bool Reset)
+{
+    for(auto& Body:CastMeshes)
+    {
+        USkeletalMeshComponent* M=Body.Get();
+        if(!M) continue;
+        auto* Clip=Cast<UAnimSequence>(M->AnimationData.AnimToPlay);
+        if(!Clip || Clip->GetPlayLength()<=0) continue;
+        const float Period=Clip->GetPlayLength();
+        const float Phase=FMath::Fmod(Clock*M->GetPlayRate(),Period);
+        const float Error=FMath::Abs(M->GetPosition()-Phase);
+        if(Reset || FMath::Min(Error,Period-Error)>.09f) M->SetPosition(Phase,false);
+    }
+}
+
+void UEclipseClubSubsystem::ToggleBooth()
+{
+    if(!bInside || Next>=0 || !Radio || !Radio->Mix) return;
+    bMenu=!bMenu;
+    Selection=Radio->Mix->Live.load();
+    UE_LOG(LogTemp,Display,TEXT("DJ: booth %s"),bMenu?TEXT("open"):TEXT("closed"));
+}
+
+void UEclipseClubSubsystem::DeckInput(APlayerController* PC)
+{
+    if(PC->WasInputKeyJustPressed(EKeys::B)) ToggleBooth();
+    if(!bMenu) return;
+    if(PC->WasInputKeyJustPressed(EKeys::Up)) Selection=(Selection+FEclipseMix::Count-1)%FEclipseMix::Count;
+    if(PC->WasInputKeyJustPressed(EKeys::Down)) Selection=(Selection+1)%FEclipseMix::Count;
+    if(PC->WasInputKeyJustPressed(EKeys::BackSpace)) bMenu=false;
+    if(PC->WasInputKeyJustPressed(EKeys::Enter))
+    {
+        Radio->Mix->Request.store(Selection);
+        UE_LOG(LogTemp,Display,TEXT("DJ: requested %s"),Eclipse::Tracks[Selection]);
+        bMenu=false;
     }
 }
 
 void UEclipseClubSubsystem::Tick(float DeltaTime)
 {
     APlayerController* PC=GetWorld()->GetFirstPlayerController();
-    if(!PC || !PC->GetPawn() || UGameplayStatics::IsGamePaused(this)) return;
+    if(!Radio || !PC || !PC->GetPawn() || UGameplayStatics::IsGamePaused(this)) return;
+    const float V=bOutside ? FMath::Clamp(1.f-float(FVector::Dist(PC->GetPawn()->GetActorLocation(),Eclipse::Door))/3400.f,0.f,1.f):1.f;
+    if(bOutside && V<=.02f)
+    {
+        if(bStarted || Radio->Mix || Radio->Player) Radio->Stop();
+        bStarted=false;
+        return;
+    }
+    const float Gain=bOutside?.56f*V*FMath::Sqrt(V):.75f;
+    if(!bStarted) Music(Gain);
+    FEclipseMix* State=Radio->Mix.Get();
+    Clock+=DeltaTime;
+    if(State)
+    {
+        // Simulate the same bar boundaries in no-audio mode. Never advance a real
+        // stream here, even if the device is paused or temporarily starved.
+        if(!Radio->Player) State->Render(nullptr,FMath::RoundToInt(DeltaTime*FEclipseMix::Rate));
+        const float Time=float(double(State->Frames.load())/FEclipseMix::Rate);
+        const float Delta=Time-Clock;
+        Clock=FMath::Abs(Delta)>.10f?Time:Clock+Delta*.20f;
+        const int32 Live=State->Live.load(), Blend=State->Blend.load();
+        if(Live!=LastLive || Blend!=LastBlend)
+        {
+            LastLive=Live;
+            LastBlend=Blend;
+            UE_LOG(LogTemp,Display,TEXT("DJ: %.3f live %s mix %d"),Time,Eclipse::Tracks[Live],Blend);
+        }
+    }
     if(bOutside)
     {
-        const float V=FMath::Clamp(1.f-float(FVector::Dist(PC->GetPawn()->GetActorLocation(),Eclipse::Door))/3400.f,0.f,1.f);
-        if(!bStarted && V>.02f) Music(.01f);
-        if(Audio.IsValid()) Audio->SetVolumeMultiplier(.32f*V*V);
-        if(V==0 && bStarted)
+        if(IsValid(Radio->Player))
         {
-            if(Audio.IsValid()) Audio->Stop();
-            Audio.Reset();
-            bStarted=false;
+            Radio->Player->SetVolumeMultiplier(Gain);
+            Radio->Player->SetLowPassFilterFrequency(110.f+640.f*V*V);
+        }
+        if(FMath::Abs(V-LastDistanceGain)>.20f)
+        {
+            UE_LOG(LogTemp,Display,TEXT("DJ: outdoor gain %.3f filter %.0fHz"),Gain,110.f+640.f*V*V);
+            LastDistanceGain=V;
         }
         return;
     }
-    if(!bInside) return;
-    if(!bStarted) Music(.75f);
-    else Clock+=DeltaTime;
-    if(PC->WasInputKeyJustPressed(EKeys::PageDown)) SetDance(CurrentDance+1);
-    if(PC->WasInputKeyJustPressed(EKeys::PageUp)) SetDance(CurrentDance-1);
-    if(PC->WasInputKeyJustPressed(EKeys::H)) bPanel=!bPanel;
-    PlayBeat(PC);
+
+    for(auto& FX:Lights) if(FX) FX->SetScalarParameterValue(TEXT("MixTime"),Clock);
+    const int32 Bar=FMath::FloorToInt(Clock/2.f);
+    if(Bar!=BarIndex)
+    {
+        SyncDancers(BarIndex<0);
+        BarIndex=Bar;
+    }
+    DeckInput(PC);
+    if(!bMenu)
+    {
+        if(PC->WasInputKeyJustPressed(EKeys::PageDown)) SetDance(CurrentDance+1);
+        if(PC->WasInputKeyJustPressed(EKeys::PageUp)) SetDance(CurrentDance-1);
+        if(PC->WasInputKeyJustPressed(EKeys::H)) bPanel=!bPanel;
+        PlayBeat(PC);
+    }
+
     FVector Eye;
     FRotator Look;
     PC->GetPlayerViewPoint(Eye,Look);
@@ -242,7 +430,7 @@ void UEclipseClubSubsystem::Tick(float DeltaTime)
         const FVector Down(130+420*FMath::Cos(Phase)-From.X, .73*From.Y+383*FMath::Sin(Phase*2)-From.Y,-790);
         const FVector Width=FVector::CrossProduct(Down,Eye-From).GetSafeNormal();
         Shaft->SetActorTransform(FTransform(FRotationMatrix::MakeFromYX(Down,Width).Rotator(),
-            From+.5*Down,FVector(2.25,Down.Size()/100.,1)));
+            From+.5*Down,FVector(2.05+.42*FMath::Square(1.f-FMath::Fmod(Clock,.5f)*2.f),Down.Size()/100.,1)));
     }
 }
 
@@ -290,8 +478,8 @@ void UEclipseClubSubsystem::PlayBeat(APlayerController* PC)
 void UEclipseClubSubsystem::DrawClub(AHUD* HUD,float W,float H) const
 {
     using namespace Eclipse;
-    if(!bPanel) return;
-    const float S=FMath::Clamp(W/1440.f,.55f,2.25f);
+    if(!bPanel && !bMenu) return;
+    const float S=FMath::Clamp(FMath::Min(W/1440.f,H/810.f),.36f,2.25f);
     const FLinearColor Gold(1,.69f,.27f), White(1,.94f,.87f), Dark(.008f,.005f,.025f,.86f);
     auto Label=[&](const FString& Text,float X,float Y,float Size,FLinearColor Tint)
     {
@@ -301,15 +489,61 @@ void UEclipseClubSubsystem::DrawClub(AHUD* HUD,float W,float H) const
     };
     const float Mid=W*.5f;
     const float Y=H-51*S;
-    if(Next<0)
+const FEclipseMix* State=Radio?Radio->Mix.Get():nullptr;
+    const int32 Live=State?State->Live.load():5;
+    const int32 Incoming=State?State->Blend.load():-1;
+    const int32 Pending=State?State->Pending.load():-1;
+    const FLinearColor Ice(.17f,.88f,1.f), Rose(1.f,.13f,.36f);
+    if(bMenu && State)
     {
-        HUD->DrawRect(Dark,Mid-385*S,Y-33*S,770*S,66*S);
-        const FString Heading=FirstBeat>0 ? FString::Printf(TEXT("Score %d / 3200    |    Best %d    |    %s"),Points,Best,*Title)
-            : FString::Printf(TEXT("E C L I P S E     /     %02d of %02d     /     %s"),CurrentDance+1,Dances,*Title);
-        Label(Heading,Mid,Y-13*S,1.33f,Gold);
-        Label(TEXT("PgUp / PgDn   Dance      K   Play the beat      H   Hide      Home   Forest"),Mid,Y+13*S,1.22f,White);
+        const float X=W-460*S, Top=H*.5f-218*S;
+        auto Box=[&](float A,float B,float Width,float Height,FLinearColor Tint)
+        { HUD->DrawRect(Tint,X+A*S,Top+B*S,Width*S,Height*S); };
+        auto TextAt=[&](const FString& Text,float A,float B,float Size,FLinearColor Tint)
+        { HUD->DrawText(Text,Tint,X+A*S,Top+B*S,nullptr,Size*S); };
+        Box(0,0,420,436,FLinearColor(.005f,.004f,.019f,.95f));
+        Box(0,0,260,3,Rose);
+        Box(260,0,160,3,Ice);
+        TextAt(TEXT("E C L I P S E    /    DJ BOOTH"),23,18,1.35f,Gold);
+        TextAt(TEXT("120 BPM"),327,20,1.14f,Ice);
+        TextAt(TEXT("DEEP HOUSE"),23,51,2.22f,White);
+        for(int32 I=0;I<14;++I)
+        {
+            const float Height=4+22*FMath::Square(.5f+.5f*FMath::Cos(Clock*12.56637f-I*.65f));
+            Box(290+8*I,78-Height,5,Height,I<9?Rose:Ice);
+        }
+        for(int32 I=0;I<FEclipseMix::Count;++I)
+        {
+            const float Row=100+I*44;
+            if(I==Selection)
+            {
+                Box(14,Row,392,41,FLinearColor(.19f,.024f,.10f,.88f));
+                Box(14,Row,4,41,Rose);
+            }
+            TextAt(FString::Printf(TEXT("%02d"),I+1),28,Row+11,1.25f,I==Selection?Gold:Ice);
+            TextAt(Tracks[I],68,Row+9,1.52f,White);
+            if(I==Incoming || I==Pending || I==Live)
+                TextAt(I==Incoming?TEXT("MIXING"):I==Pending?TEXT("CUED"):TEXT("LIVE"),331,Row+12,1.09f,Gold);
+        }
+        Box(22,375,376,2,FLinearColor(.1f,.07f,.15f));
+        Box(22,375,376*FMath::Clamp((Clock-float(State->Start.load())/FEclipseMix::Rate)/64.f,0.f,1.f),2,Ice);
+        Label(TEXT("Up / Down   Select     Enter   Cue     B   Close"),X+210*S,Top+405*S,1.14f,White);
         return;
     }
+    if(Next<0)
+    {
+        HUD->DrawRect(Dark,Mid-433*S,Y-35*S,866*S,70*S);
+        const FString Song=Incoming>=0 ? FString::Printf(TEXT("%s   >   %s"),Tracks[Live],Tracks[Incoming])
+            : Pending>=0 ? FString::Printf(TEXT("%s     /     Cued   %s"),Tracks[Live],Tracks[Pending]) : FString(Tracks[Live]);
+        const FString Details=FirstBeat>0 ? FString::Printf(TEXT("Score %d     Best %d"),Points,Best)
+            : FString::Printf(TEXT("Dance %02d    %s"),CurrentDance+1,*Title);
+        Label(Song+TEXT("       /       ")+Details,Mid,Y-14*S,1.32f,Gold);
+        const FString Menu=State?TEXT("B   DJ booth       "):TEXT("");
+        Label(Menu+TEXT("PgUp / PgDn   Dance       K   Play the beat       H   Hide       Home   Forest"),Mid,Y+13*S,1.17f,White);
+        if(Incoming>=0) HUD->DrawRect(Ice,Mid-433*S,Y-35*S,866*S*State->Progress.load(),2*S);
+        return;
+    }
+
     HUD->DrawRect(Dark,Mid-338*S,Y-63*S,676*S,95*S);
     Label(FString::Printf(TEXT("%04d     /     %d in a row     /     %s"),Points,Chain,Clock<FeedbackUntil ? *Feedback:TEXT("Eclipse")),Mid,Y-41*S,1.36f,Gold);
     const float Target=Mid-205*S;

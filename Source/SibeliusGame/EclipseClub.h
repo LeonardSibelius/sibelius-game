@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Interactable.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "EclipseClub.generated.h"
 
 class UAudioComponent;
@@ -23,8 +24,22 @@ class SIBELIUSGAME_API AEclipseDoor : public AActor, public IInteractable
     GENERATED_BODY()
 public:
     AEclipseDoor();
+    bool bBooth=false;
     virtual void Interact_Implementation(AActor* Interactor) override;
     virtual FText GetInteractionPrompt_Implementation() const override;
+};
+
+// Keep one live mix across the short trip between the forest and the club.
+struct FEclipseMix;
+UCLASS()
+class SIBELIUSGAME_API UEclipseRadio : public UGameInstanceSubsystem
+{
+    GENERATED_BODY()
+public:
+    TSharedPtr<FEclipseMix,ESPMode::ThreadSafe> Mix;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> Player;
+    void Stop();
+    virtual void Deinitialize() override;
 };
 
 UCLASS()
@@ -37,6 +52,8 @@ public:
     virtual bool IsTickable() const override { return bInside || bOutside; }
     virtual TStatId GetStatId() const override;
     void DrawClub(AHUD* HUD, float Width, float Height) const;
+    void ToggleBooth();
+    bool BoothOpen() const { return bMenu; }
 private:
     void Stage(UWorld& World);
     void Grove(UWorld& World);
@@ -44,7 +61,13 @@ private:
     void PlayBeat(APlayerController* PC);
     void Music(float Volume);
     bool bInside=false, bOutside=false, bStarted=false, bPanel=true;
-    TWeakObjectPtr<UAudioComponent> Audio;
+    UPROPERTY(Transient) TObjectPtr<UEclipseRadio> Radio;
+    UPROPERTY(Transient) TArray<TObjectPtr<class UMaterialInstanceDynamic>> Lights;
+    bool bMenu=false;
+    int32 Selection=0, LastLive=-1, LastBlend=-1, BarIndex=-1;
+    float LastDistanceGain=-1.f;
+    void SyncDancers(bool Reset);
+    void DeckInput(APlayerController* PC);
     TArray<TWeakObjectPtr<USkeletalMeshComponent>> CastMeshes;
     TArray<TWeakObjectPtr<AActor>> Beams;
     TArray<FVector> Heads;
