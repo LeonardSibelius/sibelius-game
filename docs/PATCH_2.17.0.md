@@ -1,4 +1,4 @@
-# Update 2.17.0 - Steam patch notes (Small Update, DRAFT: not posted)
+# Update 2.17.0 - Steam patch notes (Small Update, posted 2026-12-15)
 
 Title: Update 2.17.0: Dinner with Isla at the Luna Cafe
 
