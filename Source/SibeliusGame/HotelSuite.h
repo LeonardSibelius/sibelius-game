@@ -52,6 +52,7 @@ private:
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Sunrise;
     UPROPERTY(Transient) TObjectPtr<UPointLightComponent> WindowLight;
     UPROPERTY(Transient) TObjectPtr<class UStaticMeshComponent> LampGlow;
+    UPROPERTY() TArray<TObjectPtr<class UStaticMesh>> CookedProps;   // only so the cooker takes them
     TWeakObjectPtr<APawn> Guest;
     FTransform Before;
     FRotator Facing;

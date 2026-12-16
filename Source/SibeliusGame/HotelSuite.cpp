@@ -20,12 +20,20 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 AHotelSuite::AHotelSuite()
 {
     RootComponent=CreateDefaultSubobject<USceneComponent>(TEXT("CelestialSuite"));
     PrimaryActorTick.bCanEverTick=true;
     PrimaryActorTick.TickGroup=TG_PostPhysics;
+    // Nothing else in the game uses these four, and the cooker ignored PAL_SibeliusSuite: the first
+    // 2.18.0 package had no golden trees, lanterns or carpets. A hard reference always cooks.
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Tree(TEXT("/Game/ElvenArchitecture/Meshes/SM_PL_GoldenTree.SM_PL_GoldenTree"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Lantern(TEXT("/Game/ElvenArchitecture/Meshes/SM_PL_Lantern3.SM_PL_Lantern3"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Carpet(TEXT("/Game/MagicianLabatory/Source/Props/Carpet/SM_Carpet.SM_Carpet"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Carpet2(TEXT("/Game/MagicianLabatory/Source/Props/Carpet2/SM_Carpet2.SM_Carpet2"));
+    CookedProps={Tree.Object,Lantern.Object,Carpet.Object,Carpet2.Object};
 #if !UE_BUILD_SHIPPING
     bPreview=FParse::Param(FCommandLine::Get(),TEXT("SuitePreview"));
 #endif
