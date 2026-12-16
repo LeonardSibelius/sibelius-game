@@ -1,4 +1,4 @@
-# Update 2.18.0 - Steam patch notes (Small Update, DRAFT)
+# Update 2.18.0 - Steam patch notes (Small Update, posted 2026-12-15)
 
 Title: Update 2.18.0: Isla's Golden Key Opens the Sky Suite
 
