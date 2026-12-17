@@ -17,7 +17,7 @@
 "appbuild"
 {
 	"appid"			"5249380"
-	"desc"			"v2.18.0, chat off - the Sky Suite, an evening with Isla on Grok"
+	"desc"			"v2.18.1, chat off - the forest no longer freezes"
 
 	"buildoutput"	"SET-BY-SCRIPT"
 	"contentroot"	"SET-BY-SCRIPT"
