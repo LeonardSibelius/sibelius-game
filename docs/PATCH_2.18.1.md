@@ -1,9 +1,9 @@
-# 2.18.1 patch notes (draft, not posted)
+# 2.18.1 patch notes (BuildID 27485734, live on default 2026-12-17 ~13:05; posted as a small update the same day)
 
 Title: Update 2.18.1: The Forest No Longer Freezes
 
-[p][b]The forest freeze is fixed.[/b] A little while after you walked into the forest, the game could stop for half a minute or longer before it carried on. The forest was checking every blade of grass as if it were a wall. It doesn't any more.[/p]
-[p]If you ran into this and thought the game had crashed, please try the forest again. And if anything still goes wrong, leave a comment here. I read them all.[/p]
+[p][b]The forest freeze is fixed.[/b] A little while after you walked into the forest, the game could freeze for half a minute or more before it carried on. The forest was checking every blade of grass as if it were a wall. It doesn't any more.[/p]
+[p]If you ran into this and thought the game had crashed, please try the forest again. If anything still goes wrong, please leave a comment here and tell me what happened.[/p]
 
 ## Measured (packaged builds, Walt's PC, 2026-12-17)
 - 2.18.0: 23-24 s freeze about 10-20 s after every forest entry, with or without a warm shader cache.
